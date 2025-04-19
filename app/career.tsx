@@ -9,7 +9,9 @@ import {
   ActivityIndicator,
   Platform,
   Alert,
-  useWindowDimensions
+  useWindowDimensions,
+  SafeAreaView,
+  Image
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +20,7 @@ import { useAuth } from '../lib/auth';
 import { CareerProgress } from '../types/career';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { colors, spacing } from '../styles/theme';
 
 interface QuickAskButtonProps {
   title: string;
@@ -195,115 +198,150 @@ const CareerScreen = () => {
   );
 
   return (
-    <ScrollView style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>Career Development</Text>
+        <Text style={styles.headerTitle}>Career Development</Text>
+        <TouchableOpacity 
+          style={styles.logoContainer}
+          onPress={() => router.push('/profile')}
+        >
+          <Image 
+            source={require('../assets/images/mini-logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView style={styles.scrollView}>
         <Text style={styles.subtitle}>
           Build your career path with personalized guidance
         </Text>
-      </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.actionsList}
-        snapToInterval={width - 32}
-        decelerationRate="fast"
-        pagingEnabled
-      >
-        {careerActions.map(renderActionCard)}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.actionsList}
+          snapToInterval={width - 32}
+          decelerationRate="fast"
+          pagingEnabled
+        >
+          {careerActions.map(renderActionCard)}
+        </ScrollView>
+
+        <View style={styles.section}>
+          {sections.map((section, index) => (
+            <TouchableOpacity
+              key={index}
+              style={styles.sectionCard}
+              onPress={section.action}
+            >
+              <View style={[styles.sectionIcon, { backgroundColor: section.color + '15' }]}>
+                <Ionicons name={section.icon as any} size={24} color={section.color} />
+              </View>
+              <View style={styles.sectionContent}>
+                <Text style={styles.sectionTitle}>{section.title}</Text>
+                <Text style={styles.sectionDescription}>{section.description}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#666" />
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Quick Tips</Text>
+          <View style={styles.tipCard}>
+            <Ionicons name="bulb" size={24} color="#FFD700" />
+            <Text style={styles.tipText}>
+              Keep your resume updated with new projects and experiences
+            </Text>
+          </View>
+          <View style={styles.tipCard}>
+            <Ionicons name="time" size={24} color="#4CAF50" />
+            <Text style={styles.tipText}>
+              Start your internship search 6-8 months before your target start date
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Resume Review</Text>
+          <Text style={styles.sectionDescription}>
+            Get AI-powered feedback on your resume to improve your chances of landing an internship.
+          </Text>
+          <TextInput
+            style={styles.resumeInput}
+            multiline
+            placeholder="Paste your resume text here..."
+            value={resumeText}
+            onChangeText={setResumeText}
+          />
+          <View style={styles.resumeActions}>
+            <TouchableOpacity 
+              style={styles.uploadButton}
+              onPress={handleUploadResume}
+            >
+              <Ionicons name="document" size={20} color="#007AFF" />
+              <Text style={styles.uploadButtonText}>Upload PDF</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={[styles.reviewButton, loading && styles.reviewButtonDisabled]}
+              onPress={handleReviewResume}
+              disabled={loading}
+            >
+              {loading ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={styles.reviewButtonText}>Review Resume</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       </ScrollView>
-
-      <View style={styles.section}>
-        {sections.map((section, index) => (
-          <TouchableOpacity
-            key={index}
-            style={styles.sectionCard}
-            onPress={section.action}
-          >
-            <View style={[styles.sectionIcon, { backgroundColor: section.color + '15' }]}>
-              <Ionicons name={section.icon as any} size={24} color={section.color} />
-            </View>
-            <View style={styles.sectionContent}>
-              <Text style={styles.sectionTitle}>{section.title}</Text>
-              <Text style={styles.sectionDescription}>{section.description}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color="#666" />
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Quick Tips</Text>
-        <View style={styles.tipCard}>
-          <Ionicons name="bulb" size={24} color="#FFD700" />
-          <Text style={styles.tipText}>
-            Keep your resume updated with new projects and experiences
-          </Text>
-        </View>
-        <View style={styles.tipCard}>
-          <Ionicons name="time" size={24} color="#4CAF50" />
-          <Text style={styles.tipText}>
-            Start your internship search 6-8 months before your target start date
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Resume Review</Text>
-        <Text style={styles.sectionDescription}>
-          Get AI-powered feedback on your resume to improve your chances of landing an internship.
-        </Text>
-        <TextInput
-          style={styles.resumeInput}
-          multiline
-          placeholder="Paste your resume text here..."
-          value={resumeText}
-          onChangeText={setResumeText}
-        />
-        <View style={styles.resumeActions}>
-          <TouchableOpacity 
-            style={styles.uploadButton}
-            onPress={handleUploadResume}
-          >
-            <Ionicons name="document" size={20} color="#007AFF" />
-            <Text style={styles.uploadButtonText}>Upload PDF</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.reviewButton, loading && styles.reviewButtonDisabled]}
-            onPress={handleReviewResume}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <Text style={styles.reviewButtonText}>Review Resume</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
-    </ScrollView>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.gray50,
   },
   header: {
-    padding: 16,
-    backgroundColor: '#fff',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: Platform.OS === 'ios' ? spacing.xs : spacing.lg,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.white,
   },
-  title: {
-    fontSize: 24,
+  headerTitle: {
+    fontSize: 32,
     fontWeight: '600',
-    color: '#333',
-    marginBottom: 8,
+    color: colors.gray900,
+  },
+  logoContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.gray100,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  logo: {
+    width: 24,
+    height: 24,
+  },
+  scrollView: {
+    flex: 1,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666',
+    color: colors.gray600,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
   },
   actionsList: {
     padding: 16,

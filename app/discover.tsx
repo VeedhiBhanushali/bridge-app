@@ -7,13 +7,18 @@ import {
   TouchableOpacity,
   Linking,
   useWindowDimensions,
-  Platform
+  Platform,
+  SafeAreaView,
+  Image
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { DISCOVERY_SECTIONS, DiscoverySection, DiscoveryItem } from '../types/discovery';
+import { colors, spacing } from '../lib/theme';
 
 export default function DiscoveryScreen() {
   const { width } = useWindowDimensions();
+  const router = useRouter();
   const cardWidth = width * 0.8;
 
   const handleOpenMap = (mapLink: string) => {
@@ -90,43 +95,74 @@ export default function DiscoveryScreen() {
   );
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>Local Discovery</Text>
-        <Text style={styles.subtitle}>Find essential services near you</Text>
+        <Text style={styles.headerTitle}>Local Discovery</Text>
+        <TouchableOpacity 
+          style={styles.logoContainer}
+          onPress={() => router.push('/profile')}
+        >
+          <Image 
+            source={require('../assets/images/mini-logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </TouchableOpacity>
       </View>
 
-      {DISCOVERY_SECTIONS.map(renderSection)}
-      
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>
-          All locations are verified and recommended by international students
-        </Text>
-      </View>
-    </ScrollView>
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        <Text style={styles.subtitle}>Find essential services near you</Text>
+        {DISCOVERY_SECTIONS.map(renderSection)}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>
+            All locations are verified and recommended by international students
+          </Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.gray50,
   },
   header: {
-    padding: 16,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: Platform.OS === 'ios' ? spacing.xxl : spacing.lg,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.white,
   },
-  title: {
-    fontSize: 24,
+  headerTitle: {
+    fontSize: 32,
     fontWeight: '600',
-    color: '#333',
-    marginBottom: 4,
+    color: colors.gray900,
+  },
+  logoContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.gray100,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  logo: {
+    width: 24,
+    height: 24,
+  },
+  scrollView: {
+    flex: 1,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666',
+    color: colors.gray600,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
   },
   section: {
     marginTop: 24,
@@ -136,6 +172,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
+    paddingTop:20,
     marginBottom: 12,
   },
   sectionTitleContainer: {

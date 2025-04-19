@@ -18,6 +18,7 @@ import {
   where,
   deleteDoc
 } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import { 
   UserProfile, 
   StudentStage, 
@@ -44,6 +45,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const storage = getStorage(app);
 
 // Collection references
 const usersRef = collection(db, 'users');
@@ -533,4 +535,4 @@ export const checkAndUpdateStage = async (userId: string, userProfile: UserProfi
   }
 };
 
-export { auth, db }; 
+export { auth, db, storage }; 

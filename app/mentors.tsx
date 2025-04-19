@@ -9,27 +9,78 @@ import {
   Image,
   Alert
 } from 'react-native';
-import { useAuth } from '../lib/auth';
-import { getSuggestedMentors, requestMentor, getUserProfile } from '../lib/firebase';
-import { MentorMatch } from '../types/mentor';
+import { useAuth } from '@/lib/auth';
+import { colors, spacing } from '@/lib/theme';
 import { Ionicons } from '@expo/vector-icons';
+
+interface MentorMatch {
+  mentor: {
+    id: string;
+    name: string;
+    role: string;
+    company: string;
+    bio: string;
+    imageUrl?: string;
+    expertise: string[];
+  };
+  commonalities: {
+    major: boolean;
+    country: boolean;
+    goals: string[];
+  };
+}
+
+// Mock data until Firebase functions are implemented
+const MOCK_MENTORS: MentorMatch[] = [
+  {
+    mentor: {
+      id: '1',
+      name: 'Sarah Chen',
+      role: 'Software Engineer',
+      company: 'Google',
+      bio: 'Passionate about helping students navigate their tech careers. Experienced in full-stack development and machine learning.',
+      expertise: ['Web Development', 'Machine Learning', 'Career Guidance'],
+    },
+    commonalities: {
+      major: true,
+      country: true,
+      goals: ['Tech Career', 'Leadership'],
+    },
+  },
+  {
+    mentor: {
+      id: '2',
+      name: 'Michael Rodriguez',
+      role: 'Product Manager',
+      company: 'Meta',
+      bio: 'Former international student turned PM. Love mentoring students and sharing insights about product development.',
+      expertise: ['Product Strategy', 'UX Design', 'Career Transitions'],
+    },
+    commonalities: {
+      major: false,
+      country: true,
+      goals: ['Product Management', 'Entrepreneurship'],
+    },
+  },
+];
 
 const MentorsScreen = () => {
   const { user } = useAuth();
   const [mentors, setMentors] = useState<MentorMatch[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadMentors = async () => {
     if (!user) return;
     try {
-      const userProfile = await getUserProfile(user.uid);
-      if (!userProfile) {
-        setError('User profile not found');
-        return;
-      }
-      const suggestedMentors = await getSuggestedMentors(userProfile);
-      setMentors(suggestedMentors);
+      setLoading(true);
+      // TODO: Replace with actual Firebase function once implemented
+      // const userProfile = await getUserProfile(user.uid);
+      // const suggestedMentors = await getSuggestedMentors(userProfile);
+      
+      // Using mock data for now
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate network delay
+      setMentors(MOCK_MENTORS);
       setError(null);
     } catch (err) {
       setError('Failed to load mentors');
@@ -46,7 +97,9 @@ const MentorsScreen = () => {
   const handleRequestMentor = async (mentorId: string) => {
     if (!user) return;
     try {
-      await requestMentor(user.uid, mentorId);
+      // TODO: Replace with actual Firebase function once implemented
+      // await requestMentor(user.uid, mentorId);
+      await new Promise(resolve => setTimeout(resolve, 500)); // Simulate network delay
       Alert.alert(
         'Request Sent!',
         'Your mentor request has been sent. You will be notified when they respond.',

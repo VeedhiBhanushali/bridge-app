@@ -353,6 +353,7 @@ const styles = StyleSheet.create({
     color: colors.gray600,
   },
   welcomeContainer: {
+    marginTop: 60,
     alignItems: 'center',
     padding: spacing.xl,
     backgroundColor: colors.white,
@@ -415,6 +416,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   startChatButton: {
+    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

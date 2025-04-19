@@ -8,17 +8,46 @@ import {
   TouchableOpacity,
   RefreshControl
 } from 'react-native';
-import { useAuth } from '../lib/auth';
-import { getTimelineEvents } from '../lib/firebase';
-import { TimelineEvent } from '../types/timeline';
+import { useAuth } from '@/lib/auth';
+import { colors, spacing } from '@/lib/theme';
+import { Timestamp } from 'firebase/firestore';
 import { Ionicons } from '@expo/vector-icons';
+
+interface TimelineEvent {
+  id: string;
+  title: string;
+  description: string;
+  type: 'nudge' | 'task' | 'chat' | 'stage_change';
+  category?: string;
+  timestamp: Timestamp;
+}
+
+// Mock data for timeline events
+const MOCK_EVENTS: TimelineEvent[] = [
+  {
+    id: '1',
+    title: 'Complete Your Profile',
+    description: 'Add your skills and experience to help us match you with opportunities.',
+    type: 'task',
+    category: 'General',
+    timestamp: Timestamp.fromDate(new Date())
+  },
+  {
+    id: '2',
+    title: 'CPT Application Window',
+    description: 'The window for CPT applications is now open. Start preparing your documents.',
+    type: 'nudge',
+    category: 'CPT',
+    timestamp: Timestamp.fromDate(new Date(Date.now() - 24 * 60 * 60 * 1000))
+  }
+];
 
 const CATEGORIES = ['All', 'CPT', 'Visa', 'Bri Tips', 'General'];
 
 const TimelineScreen = () => {
   const { user } = useAuth();
-  const [events, setEvents] = useState<TimelineEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState<TimelineEvent[]>(MOCK_EVENTS);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [error, setError] = useState<string | null>(null);
@@ -26,9 +55,12 @@ const TimelineScreen = () => {
   const loadEvents = async () => {
     if (!user) return;
     try {
-      const category = selectedCategory === 'All' ? undefined : selectedCategory;
-      const timelineEvents = await getTimelineEvents(user.uid, category);
-      setEvents(timelineEvents);
+      setLoading(true);
+      // Filter events based on selected category
+      const filteredEvents = selectedCategory === 'All' 
+        ? MOCK_EVENTS 
+        : MOCK_EVENTS.filter(event => event.category === selectedCategory);
+      setEvents(filteredEvents);
       setError(null);
     } catch (err) {
       setError('Failed to load timeline events');

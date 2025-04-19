@@ -4,6 +4,20 @@ module.exports = function (api) {
     presets: ['babel-preset-expo'],
     plugins: [
       'react-native-reanimated/plugin',
+      ["module-resolver", {
+        root: ["."],
+        alias: {
+          "@": ".",
+        },
+      }],
+      ["module:react-native-dotenv", {
+        moduleName: "@env",
+        path: ".env",
+        blacklist: null,
+        whitelist: ["EXPO_PUBLIC_OPENAI_API_KEY"],
+        safe: false,
+        allowUndefined: true,
+      }],
     ],
   };
 }; 

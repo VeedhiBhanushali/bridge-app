@@ -1,139 +1,60 @@
-import { Tabs } from 'expo-router';
-import { AuthProvider } from '../lib/auth';
-import { Ionicons } from '@expo/vector-icons';
+import { Stack } from 'expo-router';
+import { useAuth } from '@/lib/auth';
+import { useEffect, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { UserProfile } from '@/types/profile';
 
 export default function RootLayout() {
-  return (
-    <AuthProvider>
-      <Tabs screenOptions={{
-        tabBarActiveTintColor: '#000000',
-        tabBarInactiveTintColor: '#8E8E93',
-        headerShown: true,
-        tabBarStyle: {
-          height: 85,
-          paddingBottom: 35,
-          paddingTop: 8,
-          backgroundColor: '#FFFFFF',
-          borderTopWidth: 0.5,
-          borderTopColor: '#E5E5E5',
-        },
-        tabBarItemStyle: {
-          padding: 4,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '500',
-        },
-      }}>
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: 'Home',
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="home-outline" size={24} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="feed"
-          options={{
-            title: 'Feed',
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="people-outline" size={24} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="discover"
-          options={{
-            title: 'Discover',
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="compass-outline" size={24} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="career"
-          options={{
-            title: 'Career',
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="briefcase-outline" size={24} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="bri"
-          options={{
-            title: 'Bri',
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="chatbubbles-outline" size={24} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="profile"
-          options={{
-            title: 'Profile',
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="person-outline" size={24} color={color} />
-            ),
-          }}
-        />
+  const { user } = useAuth();
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
 
-        {/* Hidden routes - completely hidden from tab bar */}
-        <Tabs.Screen
-          name="(auth)"
-          options={{
-            href: null,
-            headerShown: false
-          }}
-        />
-        <Tabs.Screen
-          name="login"
-          options={{
-            href: null,
-            headerShown: false
-          }}
-        />
-        <Tabs.Screen
-          name="onboarding"
-          options={{
-            href: null,
-            headerShown: false
-          }}
-        />
-        <Tabs.Screen
-          name="mentors"
-          options={{
-            href: null,
-            headerShown: true,
-            title: 'Mentors'
-          }}
-        />
-        <Tabs.Screen
-          name="timeline"
-          options={{
-            href: null,
-            headerShown: true,
-            title: 'Timeline'
-          }}
-        />
-      </Tabs>
-    </AuthProvider>
-  );
-}
+  useEffect(() => {
+    async function loadProfile() {
+      if (!user?.uid) {
+        setLoading(false);
+        return;
+      }
 
-// Handle errors that occur during route generation
-export function ErrorBoundary({ error }: { error: Error }) {
+      try {
+        const docRef = doc(db, 'users', user.uid);
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+          setUserProfile(docSnap.data() as UserProfile);
+        }
+      } catch (error) {
+        console.error('Error loading user profile:', error);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadProfile();
+  }, [user]);
+
+  if (loading) {
+    return null;
+  }
+
   return (
-    <Tabs>
-      <Tabs.Screen
-        name="error"
-        options={{
-          tabBarButton: () => null,
-          headerShown: false
-        }}
-      />
-    </Tabs>
+    <Stack screenOptions={{ headerShown: false }}>
+      {!user ? (
+        // Auth group
+        <Stack.Screen name="(auth)" />
+      ) : !userProfile?.stage ? (
+        // Quiz group - for new users
+        <Stack.Screen name="(quiz)" />
+      ) : userProfile.stage === 'APPLYING' ? (
+        // Applying stage group
+        <Stack.Screen name="(applying)" />
+      ) : userProfile.stage === 'ADMITTED' ? (
+        // Admitted stage group
+        <Stack.Screen name="(admitted)" />
+      ) : (
+        // Studying stage group (default)
+        <Stack.Screen name="(studying)" />
+      )}
+    </Stack>
   );
 } 

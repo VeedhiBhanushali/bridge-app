@@ -11,7 +11,9 @@ import {
   Image,
   useWindowDimensions,
   Alert,
-  ScrollView
+  ScrollView,
+  Platform,
+  SafeAreaView
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../lib/auth';
@@ -324,9 +326,21 @@ export default function Feed() {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.headerTitle}>Community</Text>
-      
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Community</Text>
+        <TouchableOpacity 
+          style={styles.logoContainer}
+          onPress={() => router.push('/profile')}
+        >
+          <Image 
+            source={require('../assets/images/mini-logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.filtersContainer}>
         {filters.map(f => (
           <TouchableOpacity
@@ -539,32 +553,47 @@ export default function Feed() {
       >
         <Ionicons name="add" size={24} color="#FFF" />
       </TouchableOpacity>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F2F2F2',
+    backgroundColor: colors.gray50,
   },
-  centered: {
-    justifyContent: 'center',
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: Platform.OS === 'ios' ? spacing.xxl : spacing.xxl,
+    paddingBottom: spacing.sm,
+    backgroundColor: 'transparent',
   },
   headerTitle: {
     fontSize: 32,
-    fontWeight: '700',
-    color: '#000',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 24,
+    fontWeight: '600',
+    color: colors.gray900,
+  },
+  logoContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.gray100,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  logo: {
+    width: 24,
+    height: 24,
   },
   filtersContainer: {
     flexDirection: 'row',
     paddingHorizontal: 16,
     marginBottom: 16,
     gap: 8,
+    paddingTop:30,
   },
   filterButton: {
     paddingHorizontal: 16,

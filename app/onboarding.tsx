@@ -177,7 +177,7 @@ export default function Onboarding() {
         variant="primary"
         size="large"
         fullWidth
-        onPress={() => router.replace('/(auth)/student-info')}
+        onPress={() => router.replace('/(quiz)/stage')}
         style={styles.continueButton}
       >
         Continue

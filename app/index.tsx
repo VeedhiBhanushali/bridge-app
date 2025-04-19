@@ -13,15 +13,15 @@ import {
   Platform
 } from 'react-native';
 import { Link, useRouter } from 'expo-router';
-import { useAuth } from '../lib/auth';
+import { useAuth } from '@/lib/auth';
 import {
   getUserProfile,
   getRecommendedClubs,
   getRelevantNudges,
-} from '../lib/firebase';
+} from '@/lib/firebase';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, typography, borderRadius, shadows } from '../lib/theme';
-import { UserProfile } from '../types/profile';
+import { colors, spacing, typography, borderRadius, shadows } from '@/lib/theme';
+import { UserProfile } from '@/types/profile';
 
 const STAGES = ['APPLYING', 'ADMITTED', 'STUDYING'] as const;
 type Stage = typeof STAGES[number];
