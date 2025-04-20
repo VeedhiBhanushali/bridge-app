@@ -15,7 +15,7 @@ import {
   TextStyle,
   ImageStyle,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/lib/auth';
 import { colors, spacing } from '@/lib/theme';
 import Text from '@/components/ui/Text';
@@ -268,20 +268,45 @@ export default function StudyingHome() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<typeof TABS[number]>('Personal');
   const [activeCardIndex, setActiveCardIndex] = useState(0);
-  const [showTutorial, setShowTutorial] = useState(true);
+  const [showTutorial, setShowTutorial] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [tooltipAnim] = useState(new Animated.Value(0));
   const [highlightedElement, setHighlightedElement] = useState('');
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
 
-  useEffect(() => {
-    const checkTutorialStatus = async () => {
-      const isCompleted = await getTutorialStatus('STUDYING');
-      setShowTutorial(!isCompleted);
-    };
-    checkTutorialStatus();
-  }, []);
+  // Force tutorial to show for testing
+  useFocusEffect(
+    React.useCallback(() => {
+      // For testing purposes, force the tutorial to show
+      setShowTutorial(true);
+      setCurrentStep(1);
+      
+      // Animate the tooltip in
+      Animated.spring(tooltipAnim, {
+        toValue: 1,
+        useNativeDriver: true,
+      }).start();
+      
+      // Comment out the actual tutorial check for now
+      /*
+      const checkTutorialStatus = async () => {
+        try {
+          const isCompleted = await getTutorialStatus('STUDYING');
+          console.log('Tutorial completed status:', isCompleted);
+          setShowTutorial(!isCompleted);
+          if (!isCompleted) {
+            setCurrentStep(1);
+          }
+        } catch (error) {
+          console.error('Error checking tutorial status:', error);
+        }
+      };
+      
+      checkTutorialStatus();
+      */
+    }, [])
+  );
 
   useEffect(() => {
     if (showTutorial && currentStep) {
@@ -309,7 +334,7 @@ export default function StudyingHome() {
           case 'discoverCard':
             setHighlightDimensions({
               x: spacing.lg,
-              y: 441,
+              y: 444,
               width: ((windowWidth - (spacing.md * 3)) * 0.56),
               height: 120,
             });
@@ -317,7 +342,7 @@ export default function StudyingHome() {
           case 'quickActionsBox':
             setHighlightDimensions({
               x: windowWidth * 0.6,
-              y: 440,
+              y: 444,
               width: (windowWidth - (spacing.lg * 3)) * 0.4,
               height: 140,
             });
@@ -349,12 +374,19 @@ export default function StudyingHome() {
   const handleNextStep = () => {
     if (currentStep < TUTORIAL_STEPS.length) {
       setCurrentStep(currentStep + 1);
+    } else {
+      handleFinishTutorial();
     }
   };
 
   const handleFinishTutorial = async () => {
-    setShowTutorial(false);
-    await setTutorialCompleted('STUDYING');
+    try {
+      await setTutorialCompleted('STUDYING');
+      setShowTutorial(false);
+      setCurrentStep(1);
+    } catch (error) {
+      console.error('Error finishing tutorial:', error);
+    }
   };
 
   const renderPersonalTab = () => (
@@ -1148,7 +1180,7 @@ const styles = StyleSheet.create<StyleProps>({
     height: 120,
   },
   discoverCardHighlight: {
-    top: 421,
+    top: 425,
     left: spacing.lg,
     right: '40%',
     height: 110,

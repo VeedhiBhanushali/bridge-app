@@ -13,6 +13,7 @@ import { colors, spacing, typography } from '../lib/theme';
 import Text from '../components/ui/Text';
 import Button from '../components/ui/Button';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { TUTORIAL_KEYS } from '../lib/tutorial';
 
 export default function StudentInfo() {
   const router = useRouter();
@@ -53,6 +54,14 @@ export default function StudentInfo() {
 
       // Save updated profile
       await AsyncStorage.setItem('userProfile', JSON.stringify(updatedProfile));
+
+      // Reset tutorial completion status for the selected stage
+      if (selectedStage === 'ADMITTED') {
+        await AsyncStorage.removeItem(TUTORIAL_KEYS.ADMITTED);
+        await AsyncStorage.removeItem(TUTORIAL_KEYS.ADMITTED_YOUR_PATH);
+      } else if (selectedStage === 'STUDYING') {
+        await AsyncStorage.removeItem(TUTORIAL_KEYS.STUDYING);
+      }
       
       // Route to appropriate quiz based on stage
       if (selectedStage === 'ADMITTED') {

@@ -144,7 +144,7 @@ const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ highlightedElement, d
 export default function ApplyingHome() {
   const router = useRouter();
   const { user } = useAuth();
-  const [showTutorial, setShowTutorial] = useState(true);
+  const [showTutorial, setShowTutorial] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [tooltipAnim] = useState(new Animated.Value(0));
   const [highlightedElement, setHighlightedElement] = useState('');
@@ -152,12 +152,42 @@ export default function ApplyingHome() {
   const windowWidth = Dimensions.get('window').width;
   const completedTasks = tasks.filter(task => task.completed).length;
 
+  // Force tutorial to show for testing
   useEffect(() => {
+    // For testing purposes, force the tutorial to show
+    setShowTutorial(true);
+    setCurrentStep(1);
+    
+    // Animate the tooltip in
+    Animated.spring(tooltipAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+    }).start();
+    
+    // Comment out the actual tutorial check for now
+    /*
     const checkTutorialStatus = async () => {
-      const isCompleted = await getTutorialStatus('APPLYING');
-      setShowTutorial(!isCompleted);
+      try {
+        const isCompleted = await getTutorialStatus('APPLYING');
+        console.log('Applying tutorial status:', isCompleted);
+        if (!isCompleted) {
+          setShowTutorial(true);
+          setCurrentStep(1);
+          // Animate the tooltip in
+          Animated.spring(tooltipAnim, {
+            toValue: 1,
+            useNativeDriver: true,
+          }).start();
+        }
+      } catch (error) {
+        console.error('Error checking tutorial status:', error);
+        // Default to showing tutorial if there's an error
+        setShowTutorial(true);
+        setCurrentStep(1);
+      }
     };
     checkTutorialStatus();
+    */
   }, []);
 
   useEffect(() => {
@@ -215,8 +245,13 @@ export default function ApplyingHome() {
   };
 
   const handleFinishTutorial = async () => {
-    setShowTutorial(false);
-    await setTutorialCompleted('APPLYING');
+    try {
+      await setTutorialCompleted('APPLYING');
+      setShowTutorial(false);
+      setCurrentStep(1);
+    } catch (error) {
+      console.error('Error finishing tutorial:', error);
+    }
   };
 
   const renderTutorial = () => {

@@ -173,32 +173,54 @@ export default function AdmittedHome() {
   const [activeTab, setActiveTab] = useState<typeof TABS[number]>('Your Path');
   const [yourPathTutorialComplete, setYourPathTutorialComplete] = useState(false);
   const [admittedTutorialComplete, setAdmittedTutorialComplete] = useState(false);
-  const [showTutorial, setShowTutorial] = useState(true);
+  const [showTutorial, setShowTutorial] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [tooltipAnim] = useState(new Animated.Value(0));
   const [highlightedElement, setHighlightedElement] = useState('');
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
 
+  // Force tutorial to show for testing
   useEffect(() => {
+    // For testing purposes, force the tutorial to show
+    setShowTutorial(true);
+    setCurrentStep(1);
+    
+    // Animate the tooltip in
+    Animated.spring(tooltipAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+    }).start();
+    
+    // Comment out the actual tutorial check for now
+    /*
     const checkTutorialStatus = async () => {
-      const yourPathCompleted = await getTutorialStatus('ADMITTED_YOUR_PATH');
-      const admittedCompleted = await getTutorialStatus('ADMITTED');
-      setYourPathTutorialComplete(yourPathCompleted);
-      setAdmittedTutorialComplete(admittedCompleted);
-      setShowTutorial(activeTab === 'Your Path' ? !yourPathCompleted : !admittedCompleted);
+      try {
+        const yourPathCompleted = await getTutorialStatus('ADMITTED_YOUR_PATH');
+        const admittedCompleted = await getTutorialStatus('ADMITTED');
+        console.log('Admitted tutorial status:', { yourPathCompleted, admittedCompleted });
+        
+        setYourPathTutorialComplete(yourPathCompleted);
+        setAdmittedTutorialComplete(admittedCompleted);
+        
+        const shouldShowTutorial = activeTab === 'Your Path' ? !yourPathCompleted : !admittedCompleted;
+        setShowTutorial(shouldShowTutorial);
+        
+        if (shouldShowTutorial) {
+          setCurrentStep(1);
+          // Animate the tooltip in
+          Animated.spring(tooltipAnim, {
+            toValue: 1,
+            useNativeDriver: true,
+          }).start();
+        }
+      } catch (error) {
+        console.error('Error checking tutorial status:', error);
+      }
     };
     checkTutorialStatus();
+    */
   }, [activeTab]);
-
-  useEffect(() => {
-    if (showTutorial) {
-      Animated.spring(tooltipAnim, {
-        toValue: 1,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [currentStep]);
 
   useEffect(() => {
     if (showTutorial && currentStep) {
@@ -243,7 +265,7 @@ export default function AdmittedHome() {
           case 'discoverCard':
             setHighlightDimensions({
               x: spacing.lg,
-              y: 491,
+              y: 494,
               width: windowWidth - (spacing.lg * 2),
               height: 200,
             });
@@ -282,14 +304,14 @@ export default function AdmittedHome() {
   };
 
   const handleFinishTutorial = async () => {
-    if (activeTab === 'Your Path') {
-      setYourPathTutorialComplete(true);
-      await setTutorialCompleted('ADMITTED_YOUR_PATH');
-    } else {
-      setAdmittedTutorialComplete(true);
-      await setTutorialCompleted('ADMITTED');
+    try {
+      const tutorialType = activeTab === 'Your Path' ? 'ADMITTED_YOUR_PATH' : 'ADMITTED';
+      await setTutorialCompleted(tutorialType);
+      setShowTutorial(false);
+      setCurrentStep(1);
+    } catch (error) {
+      console.error('Error finishing tutorial:', error);
     }
-    setShowTutorial(false);
   };
 
   const renderTutorial = () => {

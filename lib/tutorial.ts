@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const TUTORIAL_KEYS = {
+export const TUTORIAL_KEYS = {
   APPLYING: 'tutorial_completed_applying',
   ADMITTED: 'tutorial_completed_admitted',
   ADMITTED_YOUR_PATH: 'tutorial_completed_admitted_your_path',
