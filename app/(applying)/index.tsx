@@ -22,6 +22,7 @@ import Text from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
+import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
 
 const tasks = [
   { id: 1, title: 'Write Statement of Purpose', completed: true },
@@ -152,13 +153,12 @@ export default function ApplyingHome() {
   const completedTasks = tasks.filter(task => task.completed).length;
 
   useEffect(() => {
-    if (showTutorial) {
-      Animated.spring(tooltipAnim, {
-        toValue: 1,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [currentStep]);
+    const checkTutorialStatus = async () => {
+      const isCompleted = await getTutorialStatus('APPLYING');
+      setShowTutorial(!isCompleted);
+    };
+    checkTutorialStatus();
+  }, []);
 
   useEffect(() => {
     if (showTutorial && currentStep) {
@@ -177,23 +177,23 @@ export default function ApplyingHome() {
           case 'pathContainer':
             setHighlightDimensions({
               x: spacing.xl,
-              y: 284,
+              y: 286,
               width: windowWidth - (spacing.xl * 2),
-              height: 335,
+              height: 310,
             });
             break;
           case 'tipCard':
             setHighlightDimensions({
-              x: spacing.lg,
-              y: 650,
-              width: windowWidth - (spacing.lg * 2),
-              height: 130,
+              x: spacing.xl,
+              y: 627,
+              width: windowWidth - (spacing.xl * 2),
+              height: 145,
             });
             break;
           case 'focusSection':
             setHighlightDimensions({
               x: 0,
-              y: 829,
+              y: 770,
               width: windowWidth - (0 * 2),
               height: 120,
             });
@@ -214,8 +214,9 @@ export default function ApplyingHome() {
     }
   };
 
-  const handleFinishTutorial = () => {
+  const handleFinishTutorial = async () => {
     setShowTutorial(false);
+    await setTutorialCompleted('APPLYING');
   };
 
   const renderTutorial = () => {
@@ -717,7 +718,7 @@ const styles = StyleSheet.create({
     left: spacing.lg,
   },
   tooltipPositionfocusSection: {
-    top: 620,
+    top: 580,
     left: spacing.lg,
   },
 }); 

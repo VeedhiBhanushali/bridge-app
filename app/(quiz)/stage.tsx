@@ -8,6 +8,7 @@ import {
   Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const stages = [
   {
@@ -31,13 +32,18 @@ export default function StageScreen() {
   const router = useRouter();
   const [selectedStage, setSelectedStage] = useState('');
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     if (selectedStage === 'APPLYING') {
       router.push('/(quiz)/applying-questions');
-    } else if (selectedStage === 'ADMITTED') {
-      router.push('/(quiz)/admitted-questions');
-    } else if (selectedStage === 'STUDYING') {
-      router.push('/(quiz)/studying-questions');
+    } else if (selectedStage === 'ADMITTED' || selectedStage === 'STUDYING') {
+      // Store the selected stage for later use
+      try {
+        await AsyncStorage.setItem('selectedStage', selectedStage);
+        // First go through onboarding
+        router.push('/onboarding');
+      } catch (error) {
+        console.error('Error saving stage:', error);
+      }
     }
   };
 

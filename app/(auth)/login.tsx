@@ -17,10 +17,11 @@ export default function Login() {
     try {
       if (isLogin) {
         await signInWithEmailAndPassword(auth, email, password);
+        router.replace('/(quiz)/stage');
       } else {
         await createUserWithEmailAndPassword(auth, email, password);
+        router.replace('/(quiz)/stage');
       }
-      // The auth context will handle navigation
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     }

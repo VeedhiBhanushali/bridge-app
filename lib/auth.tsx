@@ -4,16 +4,16 @@ import { auth } from './firebase';
 import { useRouter, useSegments } from 'expo-router';
 import { View, ActivityIndicator } from 'react-native';
 
-type AuthContextType = {
+interface AuthContextType {
   user: User | null;
-  isLoading: boolean;
+  loading: boolean;
   hasCompletedOnboarding: boolean;
   setHasCompletedOnboarding: (value: boolean) => void;
-};
+}
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
-  isLoading: true,
+  loading: true,
   hasCompletedOnboarding: false,
   setHasCompletedOnboarding: () => {},
 });
@@ -24,46 +24,47 @@ export function useAuth() {
 }
 
 // This hook will protect the route access based on user authentication.
-function useProtectedRoute(user: User | null) {
+export function useProtectedRoute() {
   const segments = useSegments();
+  const { user, loading } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (!segments || segments.length === 0) return;
+    if (loading) return;
 
-    const inAuthGroup = segments[0] === '(auth)';
-    const isOnboarding = segments[0] === 'onboarding';
-
-    if (!user && !inAuthGroup && !isOnboarding) {
-      // Redirect to login if no user and not in auth group
-      router.replace('/login');
-    } else if (user && !user.displayName && !isOnboarding && segments[0] !== '(auth)') {
-      // Allow navigation to student-info from onboarding
-      router.replace('/onboarding');
-    } else if (user && user.displayName && inAuthGroup) {
-      // Redirect to home if user is fully authenticated
-      router.replace('/');
+    const inAuthGroup = segments[0] === "(auth)";
+    const isStageSelection = segments[0] === "(quiz)" && segments[1] === "stage";
+    
+    if (!user && !inAuthGroup && !isStageSelection) {
+      // If no user, redirect to sign in
+      router.replace("/sign-in");
+    } else if (user && inAuthGroup) {
+      // After sign in, go directly to stage selection
+      router.replace("/(quiz)/stage");
+    } else if (user && !isStageSelection && !user.displayName) {
+      // If user hasn't selected stage yet, redirect to stage selection
+      router.replace("/(quiz)/stage");
     }
-  }, [user, segments]);
+  }, [user, segments, loading]);
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
 
-  useProtectedRoute(user);
+  useProtectedRoute();
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
       setUser(user);
-      setIsLoading(false);
+      setLoading(false);
     });
 
     return unsubscribe;
   }, []);
 
-  if (isLoading) {
+  if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator size="large" color="#007AFF" />
@@ -75,7 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider 
       value={{
         user,
-        isLoading,
+        loading,
         hasCompletedOnboarding,
         setHasCompletedOnboarding,
       }}

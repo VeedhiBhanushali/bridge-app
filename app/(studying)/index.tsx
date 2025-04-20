@@ -23,6 +23,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Progress from 'react-native-progress';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, Rect, Mask } from 'react-native-svg';
+import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
 
 const TABS = ['Personal', 'Career'] as const;
 
@@ -275,13 +276,12 @@ export default function StudyingHome() {
   const windowWidth = Dimensions.get('window').width;
 
   useEffect(() => {
-    if (showTutorial) {
-      Animated.spring(tooltipAnim, {
-        toValue: 1,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [currentStep]);
+    const checkTutorialStatus = async () => {
+      const isCompleted = await getTutorialStatus('STUDYING');
+      setShowTutorial(!isCompleted);
+    };
+    checkTutorialStatus();
+  }, []);
 
   useEffect(() => {
     if (showTutorial && currentStep) {
@@ -352,9 +352,9 @@ export default function StudyingHome() {
     }
   };
 
-  const handleFinishTutorial = () => {
+  const handleFinishTutorial = async () => {
     setShowTutorial(false);
-    // TODO: Save tutorial completion status to user preferences
+    await setTutorialCompleted('STUDYING');
   };
 
   const renderPersonalTab = () => (
@@ -839,7 +839,7 @@ const styles = StyleSheet.create<StyleProps>({
     backgroundColor: colors.gray50,
   },
   quickActionLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     color: colors.gray900,
     position: 'absolute',
@@ -1148,7 +1148,7 @@ const styles = StyleSheet.create<StyleProps>({
     height: 120,
   },
   discoverCardHighlight: {
-    top: 420,
+    top: 421,
     left: spacing.lg,
     right: '40%',
     height: 110,

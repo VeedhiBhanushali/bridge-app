@@ -22,6 +22,7 @@ import Text from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import * as Progress from 'react-native-progress';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
+import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
 
 const TABS = ['Your Path', 'Admitted'] as const;
 
@@ -179,14 +180,16 @@ export default function AdmittedHome() {
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
 
-  // Reset and show tutorial when switching tabs if not completed
   useEffect(() => {
-    const isComplete = activeTab === 'Your Path' ? yourPathTutorialComplete : admittedTutorialComplete;
-    if (!isComplete) {
-      setShowTutorial(true);
-      setCurrentStep(1);
-    }
-  }, [activeTab, yourPathTutorialComplete, admittedTutorialComplete]);
+    const checkTutorialStatus = async () => {
+      const yourPathCompleted = await getTutorialStatus('ADMITTED_YOUR_PATH');
+      const admittedCompleted = await getTutorialStatus('ADMITTED');
+      setYourPathTutorialComplete(yourPathCompleted);
+      setAdmittedTutorialComplete(admittedCompleted);
+      setShowTutorial(activeTab === 'Your Path' ? !yourPathCompleted : !admittedCompleted);
+    };
+    checkTutorialStatus();
+  }, [activeTab]);
 
   useEffect(() => {
     if (showTutorial) {
@@ -224,9 +227,9 @@ export default function AdmittedHome() {
           case 'nextStepsCard':
             setHighlightDimensions({
               x: spacing.lg,
-              y: 500,
+              y: 506,
               width: windowWidth - (spacing.lg * 2),
-              height: 240,
+              height: 280,
             });
             break;
           case 'suggestionCard':
@@ -278,11 +281,13 @@ export default function AdmittedHome() {
     }
   };
 
-  const handleFinishTutorial = () => {
+  const handleFinishTutorial = async () => {
     if (activeTab === 'Your Path') {
       setYourPathTutorialComplete(true);
+      await setTutorialCompleted('ADMITTED_YOUR_PATH');
     } else {
       setAdmittedTutorialComplete(true);
+      await setTutorialCompleted('ADMITTED');
     }
     setShowTutorial(false);
   };
@@ -840,7 +845,7 @@ const styles = StyleSheet.create({
     left: spacing.lg,
   },
   tooltipPositionnextStepsCard: {
-    top: 760,
+    top: 280,
     left: spacing.lg,
   },
   tooltipPositionsuggestionCard: {

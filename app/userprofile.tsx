@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { colors, spacing } from '../lib/theme';
 import * as ImagePicker from 'expo-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const GRID_ITEMS_PER_ROW = 3;
 const GRID_SPACING = 2;
@@ -37,27 +38,44 @@ interface Profile {
   connections: number;
 }
 
-const DEMO_PROFILE: Profile = {
-  displayName: 'John Doe',
-  bio: 'Computer Science student at SJSU. Passionate about mobile development and AI.',
+const DEFAULT_PROFILE: Profile = {
+  displayName: '',
+  bio: 'Computer Science student. Passionate about mobile development and AI.',
   location: 'San Jose, CA',
   profilePicture: '',
-  major: 'Computer Science',
-  graduationYear: '2025',
+  major: '',
+  graduationYear: '',
   interests: ['Mobile Development', 'Artificial Intelligence', 'Web Development', 'Cloud Computing'],
   photos: [],
-  connections: 156
+  connections: 0
 };
 
 export default function UserProfile() {
-  const [profile, setProfile] = useState(DEMO_PROFILE);
+  const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [refreshing, setRefreshing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [editedProfile, setEditedProfile] = useState(DEMO_PROFILE);
+  const [editedProfile, setEditedProfile] = useState(DEFAULT_PROFILE);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     requestPermissions();
+    loadProfile();
   }, []);
+
+  const loadProfile = async () => {
+    try {
+      const savedProfile = await AsyncStorage.getItem('userProfile');
+      if (savedProfile) {
+        const parsedProfile = JSON.parse(savedProfile);
+        setProfile(parsedProfile);
+        setEditedProfile(parsedProfile);
+      }
+    } catch (error) {
+      console.error('Error loading profile:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const requestPermissions = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -112,12 +130,19 @@ export default function UserProfile() {
     }
   };
 
-  const onRefresh = React.useCallback(() => {
+  const onRefresh = React.useCallback(async () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
-    }, 1000);
+    await loadProfile();
+    setRefreshing(false);
   }, []);
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -425,5 +450,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginLeft: spacing.xs,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 }); 

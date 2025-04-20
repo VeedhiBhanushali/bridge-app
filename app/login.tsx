@@ -16,10 +16,10 @@ export default function Login() {
     try {
       if (isLogin) {
         await signInWithEmailAndPassword(auth, email, password);
-        router.replace('/');
+        router.replace('/(quiz)/stage');
       } else {
         await createUserWithEmailAndPassword(auth, email, password);
-        router.replace('/onboarding');
+        router.replace('/(quiz)/stage');
       }
     } catch (error: any) {
       setError(error.message);
@@ -30,7 +30,7 @@ export default function Login() {
     try {
       const provider = new GoogleAuthProvider();
       await signInWithPopup(auth, provider);
-      router.replace('/');
+      router.replace('/(quiz)/stage');
     } catch (error: any) {
       setError(error.message);
     }
