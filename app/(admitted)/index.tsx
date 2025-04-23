@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -23,6 +23,13 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Progress from 'react-native-progress';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
 import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
+import { TIMELINE_TASKS } from '@/lib/timeline-data';
+import { getUserProfile } from '@/lib/firebase';
+import { UserProfile } from '@/types/profile';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getBriPrompt } from '@/lib/ai/getBriPrompt';
 
 const TABS = ['Your Path', 'Admitted'] as const;
 
@@ -179,34 +186,125 @@ export default function AdmittedHome() {
   const [highlightedElement, setHighlightedElement] = useState('');
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [briSuggestion, setBriSuggestion] = useState<string>('');
+  
+  // Map to track completed tasks
+  const [completedMap, setCompletedMap] = useState<Record<string, boolean>>({});
+
+  // Get user ID from AsyncStorage if not available from auth
+  useEffect(() => {
+    const getUserIdFromStorage = async () => {
+      try {
+        if (!user) {
+          // No authenticated user, try to get from AsyncStorage
+          const storedUserId = await AsyncStorage.getItem('currentUserId');
+          console.log('Got user ID from AsyncStorage:', storedUserId);
+          if (storedUserId) {
+            setUserId(storedUserId);
+          } else {
+            console.warn('No user ID found in AsyncStorage');
+          }
+        } else {
+          // User is authenticated, use their ID
+          setUserId(user.uid);
+        }
+      } catch (error) {
+        console.error('Error getting userId from AsyncStorage:', error);
+      }
+    };
+    
+    getUserIdFromStorage();
+  }, [user]);
+
+  // Fetch user profile from Firestore
+  useEffect(() => {
+    const fetchProfile = async () => {
+      if (!userId) {
+        console.log('No user ID available yet');
+        return;
+      }
+      
+      setIsLoading(true);
+      
+      try {
+        console.log('Fetching profile for user ID:', userId);
+        const userDoc = await getDoc(doc(db, 'users', userId));
+        
+        if (userDoc.exists()) {
+          const data = userDoc.data() as UserProfile;
+          console.log('Profile data from Firestore:', JSON.stringify(data, null, 2));
+          setUserProfile(data);
+          
+          // Get personalized suggestion from Bri
+          const suggestion = getBriPrompt(data);
+          setBriSuggestion(suggestion);
+          
+          // Build the completedMap from profileCompletion data
+          if (data.profileCompletion && data.profileCompletion.ADMITTED) {
+            const newCompletedMap: Record<string, boolean> = {};
+            
+            Object.entries(data.profileCompletion.ADMITTED).forEach(([taskId, taskData]) => {
+              if (taskData && typeof taskData === 'object' && 'completed' in taskData) {
+                newCompletedMap[taskId] = !!taskData.completed;
+              }
+            });
+            
+            console.log('Built completed map:', newCompletedMap);
+            setCompletedMap(newCompletedMap);
+          }
+        }
+        
+        setIsLoading(false);
+      } catch (error) {
+        console.error('Error fetching user profile:', error);
+        setIsLoading(false);
+      }
+    };
+    
+    if (userId) {
+      fetchProfile();
+    }
+  }, [userId]);
+
+  // Get the top two tasks
+  const topTasks = useMemo(() => {
+    const admittedTasks = TIMELINE_TASKS.ADMITTED;
+    const tasks = [];
+    
+    // Find incomplete tasks first
+    for (const task of admittedTasks) {
+      if (!completedMap[task.id]) {
+        tasks.push(task);
+        if (tasks.length === 2) break;
+      }
+    }
+    
+    // If we don't have 2 tasks yet, add completed ones
+    if (tasks.length < 2) {
+      for (const task of admittedTasks) {
+        if (completedMap[task.id] && !tasks.find(t => t.id === task.id)) {
+          tasks.push(task);
+          if (tasks.length === 2) break;
+        }
+      }
+    }
+    
+    return tasks;
+  }, [completedMap]);
 
   // Force tutorial to show for testing
   useEffect(() => {
-    // For testing purposes, force the tutorial to show
-    setShowTutorial(true);
-    setCurrentStep(1);
-    
-    // Animate the tooltip in
-    Animated.spring(tooltipAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-    }).start();
-    
-    // Comment out the actual tutorial check for now
-    /*
     const checkTutorialStatus = async () => {
       try {
-        const yourPathCompleted = await getTutorialStatus('ADMITTED_YOUR_PATH');
-        const admittedCompleted = await getTutorialStatus('ADMITTED');
-        console.log('Admitted tutorial status:', { yourPathCompleted, admittedCompleted });
+        const tutorialCompleted = await getTutorialStatus('ADMITTED');
+        console.log('Admitted tutorial status:', tutorialCompleted);
         
-        setYourPathTutorialComplete(yourPathCompleted);
-        setAdmittedTutorialComplete(admittedCompleted);
+        setShowTutorial(!tutorialCompleted);
         
-        const shouldShowTutorial = activeTab === 'Your Path' ? !yourPathCompleted : !admittedCompleted;
-        setShowTutorial(shouldShowTutorial);
-        
-        if (shouldShowTutorial) {
+        if (!tutorialCompleted) {
           setCurrentStep(1);
           // Animate the tooltip in
           Animated.spring(tooltipAnim, {
@@ -218,9 +316,9 @@ export default function AdmittedHome() {
         console.error('Error checking tutorial status:', error);
       }
     };
+    
     checkTutorialStatus();
-    */
-  }, [activeTab]);
+  }, []);
 
   useEffect(() => {
     if (showTutorial && currentStep) {
@@ -265,7 +363,7 @@ export default function AdmittedHome() {
           case 'discoverCard':
             setHighlightDimensions({
               x: spacing.lg,
-              y: 494,
+              y: 491,
               width: windowWidth - (spacing.lg * 2),
               height: 200,
             });
@@ -303,16 +401,19 @@ export default function AdmittedHome() {
     }
   };
 
-  const handleFinishTutorial = async () => {
-    try {
-      const tutorialType = activeTab === 'Your Path' ? 'ADMITTED_YOUR_PATH' : 'ADMITTED';
-      await setTutorialCompleted(tutorialType);
-      setShowTutorial(false);
-      setCurrentStep(1);
-    } catch (error) {
-      console.error('Error finishing tutorial:', error);
-    }
-  };
+  const handleFinishTutorial = useCallback(() => {
+    setShowTutorial(false);
+    setTutorialCompleted('ADMITTED');
+
+    // Reset tutorial state
+    setCurrentStep(0);
+    tooltipAnim.setValue(0);
+  }, [tooltipAnim]);
+
+  const handleTutorialComplete = useCallback(() => {
+    setShowTutorial(false);
+    setTutorialCompleted('ADMITTED');
+  }, []);
 
   const renderTutorial = () => {
     if (!showTutorial) return null;
@@ -332,7 +433,7 @@ export default function AdmittedHome() {
           <TutorialTooltip
             step={currentTutorialStep}
             onNext={handleNextStep}
-            onFinish={handleFinishTutorial}
+            onFinish={handleTutorialComplete}
             style={styles[`tooltipPosition${currentTutorialStep.target}`]}
           />
         </View>
@@ -377,7 +478,7 @@ export default function AdmittedHome() {
         </TouchableOpacity>
 
         {/* Next Steps */}
-        <View style={styles.nextStepsCard}>
+        <TouchableOpacity style={styles.nextStepsCard} onPress={() => router.push('/(admitted)/timeline')}>
           <View style={styles.sectionHeader}>
             <View style={styles.iconContainer}>
               <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
@@ -385,44 +486,64 @@ export default function AdmittedHome() {
             <Text style={styles.sectionTitle}>Next Steps</Text>
           </View>
 
-          {/* I-20 Form Task */}
-          <View style={styles.taskItem}>
-            <View style={styles.taskHeader}>
-              <Text style={styles.taskTitle}>Complete I-20 Form</Text>
-              <Text style={styles.taskProgress}>60%</Text>
+          {isLoading ? (
+            <View style={styles.taskItem}>
+              <Text style={styles.taskTitle}>Loading tasks...</Text>
             </View>
-            <Text style={styles.taskDue}>Due in 5 days</Text>
-            <Progress.Bar 
-              progress={0.6}
-              width={null}
-              height={4}
-              color={colors.primary}
-              unfilledColor={colors.gray100}
-              borderWidth={0}
-              borderRadius={2}
-              style={styles.progressBar}
-            />
-          </View>
+          ) : topTasks.length > 0 ? (
+            <>
+              {/* First Task */}
+              {topTasks[0] && (
+                <View style={styles.taskItem}>
+                  <View style={styles.taskHeader}>
+                    <Text style={styles.taskTitle}>{topTasks[0].name}</Text>
+                    <Text style={styles.taskProgress}>
+                      {completedMap[topTasks[0].id] ? '100%' : '0%'}
+                    </Text>
+                  </View>
+                  <Text style={styles.taskDue}>Due soon</Text>
+                  <Progress.Bar 
+                    progress={completedMap[topTasks[0].id] ? 1 : 0}
+                    width={null}
+                    height={4}
+                    color={colors.primary}
+                    unfilledColor={colors.gray100}
+                    borderWidth={0}
+                    borderRadius={2}
+                    style={styles.progressBar}
+                  />
+                </View>
+              )}
 
-          {/* Housing Application Task */}
-          <View style={styles.taskItem}>
-            <View style={styles.taskHeader}>
-              <Text style={styles.taskTitle}>Housing Application</Text>
-              <Text style={styles.taskProgress}>30%</Text>
+              {/* Second Task */}
+              {topTasks[1] && (
+                <View style={styles.taskItem}>
+                  <View style={styles.taskHeader}>
+                    <Text style={styles.taskTitle}>{topTasks[1].name}</Text>
+                    <Text style={styles.taskProgress}>
+                      {completedMap[topTasks[1].id] ? '100%' : '0%'}
+                    </Text>
+                  </View>
+                  <Text style={styles.taskDue}>Due soon</Text>
+                  <Progress.Bar 
+                    progress={completedMap[topTasks[1].id] ? 1 : 0}
+                    width={null}
+                    height={4}
+                    color={colors.primary}
+                    unfilledColor={colors.gray100}
+                    borderWidth={0}
+                    borderRadius={2}
+                    style={styles.progressBar}
+                  />
+                </View>
+              )}
+            </>
+          ) : (
+            <View style={styles.taskItem}>
+              <Text style={styles.taskTitle}>No tasks available</Text>
             </View>
-            <Text style={styles.taskDue}>Due in 2 weeks</Text>
-            <Progress.Bar 
-              progress={0.3}
-              width={null}
-              height={4}
-              color={colors.primary}
-              unfilledColor={colors.gray100}
-              borderWidth={0}
-              borderRadius={2}
-              style={styles.progressBar}
-            />
-          </View>
-        </View>
+          )}
+        </TouchableOpacity>
       </View>
     </ScrollView>
   );
@@ -431,14 +552,23 @@ export default function AdmittedHome() {
     <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
       <View style={styles.content}>
         {/* Bri's Smart Suggestions */}
-        <View style={styles.suggestionCard}>
+        <TouchableOpacity 
+          style={styles.suggestionCard} 
+          onPress={() => {
+            // Navigate to Bri with the suggestion as a parameter
+            router.push({
+              pathname: '/(admitted)/bri',
+              params: { initialMessage: encodeURIComponent(briSuggestion) }
+            });
+          }}
+        >
           <View style={styles.suggestionContent}>
             <Image 
               source={require('@/assets/images/bri-avatar.png')}
               style={styles.briAvatar}
             />
             <Text style={styles.suggestionText}>
-              4 other CS students from India joined IEEE — want to join?
+              {briSuggestion || "Hi there! I'm Bri, your personal assistant. I can help with your transition to the US."}
             </Text>
           </View>
           <Image 
@@ -446,7 +576,7 @@ export default function AdmittedHome() {
             style={styles.libertyImage}
             resizeMode="contain"
           />
-        </View>
+        </TouchableOpacity>
 
         {/* Discover Los Angeles Card */}
         <TouchableOpacity style={styles.discoverCard}>

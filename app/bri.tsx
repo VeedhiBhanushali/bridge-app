@@ -66,11 +66,15 @@ const QUICK_ASKS = [
   }
 ];
 
-export default function BriAssistant() {
+interface BriAssistantProps {
+  initialMessage?: string;
+}
+
+export default function BriAssistant({ initialMessage }: BriAssistantProps = {}) {
   const { user } = useAuth();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [showChat, setShowChat] = useState(false);
+  const [showChat, setShowChat] = useState(initialMessage ? true : false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -81,12 +85,24 @@ export default function BriAssistant() {
     interests?: string[];
     careerGoals?: string[];
   }>({});
+  const initialMessageProcessed = useRef(false);
 
   useEffect(() => {
     if (user) {
       loadUserProfile();
     }
   }, [user]);
+
+  // Handle initial message if provided
+  useEffect(() => {
+    if (initialMessage && !initialMessageProcessed.current && showChat) {
+      initialMessageProcessed.current = true;
+      
+      // Add Bri's initial message
+      const assistantMessage = createMessage(initialMessage, 'assistant');
+      setMessages([assistantMessage]);
+    }
+  }, [initialMessage, showChat]);
 
   const loadUserProfile = async () => {
     if (!user) return;

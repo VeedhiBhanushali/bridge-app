@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -14,6 +14,7 @@ import {
   ViewStyle,
   TextStyle,
   ImageStyle,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -24,6 +25,7 @@ import * as Progress from 'react-native-progress';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, Rect, Mask } from 'react-native-svg';
 import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
+import { useEvents, formatEventDate, formatEventTime } from '@/lib/hooks/useEvents';
 
 const TABS = ['Personal', 'Career'] as const;
 
@@ -208,6 +210,20 @@ interface StyleProps {
   highlightedElement: ViewStyle;
   tooltipActions: ViewStyle;
   tooltipCloseButton: ViewStyle;
+  eventsLoadingContainer: ViewStyle;
+  noEventsContainer: ViewStyle;
+  noEventsText: TextStyle;
+  eventPreview: ViewStyle;
+  eventPreviewTitle: TextStyle;
+  eventsCardHeader: ViewStyle;
+  eventsCardTitle: TextStyle;
+  viewAllButton: ViewStyle;
+  viewAllText: TextStyle;
+  eventsGrid: ViewStyle;
+  eventPreviewImage: ImageStyle;
+  eventTypeBadge: ViewStyle;
+  eventTypeText: TextStyle;
+  progressDateContainer: ViewStyle;
 }
 
 const TutorialTooltip: React.FC<TutorialTooltipProps> = ({ step, onNext, onFinish, style }) => (
@@ -267,90 +283,86 @@ export default function StudyingHome() {
   const router = useRouter();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<typeof TABS[number]>('Personal');
-  const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [showTutorial, setShowTutorial] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [tooltipAnim] = useState(new Animated.Value(0));
   const [highlightedElement, setHighlightedElement] = useState('');
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
+  
+  // Move the useEvents hook here at the top level
+  const { events: upcomingEvents, loading: eventsLoading } = useEvents({ 
+    limit: 4, 
+    upcoming: true 
+  });
 
-  // Force tutorial to show for testing
-  useFocusEffect(
-    React.useCallback(() => {
-      // For testing purposes, force the tutorial to show
-      setShowTutorial(true);
-      setCurrentStep(1);
-      
-      // Animate the tooltip in
-      Animated.spring(tooltipAnim, {
-        toValue: 1,
-        useNativeDriver: true,
-      }).start();
-      
-      // Comment out the actual tutorial check for now
-      /*
-      const checkTutorialStatus = async () => {
-        try {
-          const isCompleted = await getTutorialStatus('STUDYING');
-          console.log('Tutorial completed status:', isCompleted);
-          setShowTutorial(!isCompleted);
-          if (!isCompleted) {
-            setCurrentStep(1);
-          }
-        } catch (error) {
-          console.error('Error checking tutorial status:', error);
+  // Check tutorial status
+  useEffect(() => {
+    const checkTutorialStatus = async () => {
+      try {
+        const tutorialCompleted = await getTutorialStatus('STUDYING');
+        console.log('Studying tutorial status:', tutorialCompleted);
+        
+        setShowTutorial(!tutorialCompleted);
+        
+        if (!tutorialCompleted) {
+          setCurrentStep(1);
+          // Animate the tooltip in
+          Animated.spring(tooltipAnim, {
+            toValue: 1,
+            useNativeDriver: true,
+          }).start();
         }
-      };
-      
-      checkTutorialStatus();
-      */
-    }, [])
-  );
+      } catch (error) {
+        console.error('Error checking tutorial status:', error);
+      }
+    };
+    
+    checkTutorialStatus();
+  }, []);
 
   useEffect(() => {
     if (showTutorial && currentStep) {
       const step = TUTORIAL_STEPS.find(s => s.id === currentStep);
       if (step) {
         setHighlightedElement(step.target);
-        // Set dimensions based on the target
         switch (step.target) {
-          case 'progressCard':
-            setHighlightDimensions({
-              x: spacing.lg,
-              y: 280,
-              width: windowWidth - (spacing.lg * 2),
-              height: 120,
-            });
-            break;
           case 'header':
             setHighlightDimensions({
               x: 0,
               y: 0,
               width: windowWidth,
-              height: 230,
+              height: 200,
+            });
+            break;
+          case 'progressCard':
+            setHighlightDimensions({
+              x: spacing.xl,
+              y: 286,
+              width: windowWidth - (spacing.xl * 2),
+              height: 310,
             });
             break;
           case 'discoverCard':
             setHighlightDimensions({
-              x: spacing.lg,
-              y: 444,
-              width: ((windowWidth - (spacing.md * 3)) * 0.56),
-              height: 120,
+              x: spacing.xl,
+              y: 627,
+              width: windowWidth - (spacing.xl * 2),
+              height: 145,
             });
             break;
           case 'quickActionsBox':
             setHighlightDimensions({
-              x: windowWidth * 0.6,
-              y: 444,
-              width: (windowWidth - (spacing.lg * 3)) * 0.4,
-              height: 140,
+              x: spacing.xl,
+              y: 800,
+              width: windowWidth - (spacing.xl * 2),
+              height: 200,
             });
             break;
           case 'tabContainer':
             setHighlightDimensions({
               x: 0,
-              y: 185,
+              y: 255,
               width: windowWidth,
               height: 50,
             });
@@ -358,9 +370,9 @@ export default function StudyingHome() {
           case 'bottomTabs':
             setHighlightDimensions({
               x: 0,
-              y: windowWidth * 2,
+              y: Dimensions.get('window').height - 100,
               width: windowWidth,
-              height: 80,
+              height: 100,
             });
             break;
         }
@@ -379,154 +391,165 @@ export default function StudyingHome() {
     }
   };
 
-  const handleFinishTutorial = async () => {
-    try {
-      await setTutorialCompleted('STUDYING');
-      setShowTutorial(false);
-      setCurrentStep(1);
-    } catch (error) {
-      console.error('Error finishing tutorial:', error);
-    }
-  };
+  const handleFinishTutorial = useCallback(() => {
+    setShowTutorial(false);
+    setTutorialCompleted('STUDYING');
 
-  const renderPersonalTab = () => (
-    <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-      <View style={styles.content}>
-        {/* Progress Card */}
-        <View style={[styles.card, styles.progressCard]}>
-          <View style={styles.progressItem}>
-            <Text style={styles.progressLabel}>Personal</Text>
-            <Progress.Bar 
-              progress={0.8}
-              width={null}
-              height={8}
-              color={colors.primary}
-              unfilledColor={colors.gray100}
-              borderWidth={0}
-              borderRadius={4}
-              style={styles.progressBar}
-            />
-          </View>
-          <View style={styles.progressItem}>
-            <Text style={styles.progressLabel}>Career</Text>
-            <Progress.Bar 
-              progress={0.4}
-              width={null}
-              height={8}
-              color={colors.primary}
-              unfilledColor={colors.gray100}
-              borderWidth={0}
-              borderRadius={4}
-              style={styles.progressBar}
-            />
-          </View>
-          <Text style={styles.progressDate}>Apr 20</Text>
-        </View>
+    // Reset tutorial state
+    setCurrentStep(0);
+    tooltipAnim.setValue(0);
+  }, [tooltipAnim]);
 
-        {/* Horizontal Scrolling Cards */}
-        <ScrollView 
-          horizontal 
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          onScroll={(event) => {
-            const contentOffset = event.nativeEvent.contentOffset.x;
-            const viewSize = event.nativeEvent.layoutMeasurement.width;
-            const newIndex = Math.round(contentOffset / viewSize);
-            setActiveCardIndex(newIndex);
-          }}
-          scrollEventThrottle={16}
-        >
-          <View style={styles.cardContainer}>
-            {/* Discover San Jose Card */}
-            <TouchableOpacity 
-              style={[styles.card, styles.discoverCard]} 
-              onPress={() => router.push('/discover')}
-            >
-              <Image 
-                source={require('@/assets/images/san-jose.jpg')}
-                style={styles.cityImage}
+  const renderPersonalTab = () => {
+    // Remove the useEvents hook from here
+    
+    return (
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        <View style={styles.content}>
+          {/* Progress Card */}
+          <TouchableOpacity 
+            style={[styles.card, styles.progressCard]}
+            onPress={() => router.push('/(studying)/timeline')}
+          >
+            <View style={styles.progressItem}>
+              <Text style={styles.progressLabel}>Personal</Text>
+              <Progress.Bar 
+                progress={0.8}
+                width={null}
+                height={8}
+                color={colors.primary}
+                unfilledColor={colors.gray100}
+                borderWidth={0}
+                borderRadius={4}
+                style={styles.progressBar}
               />
-              <View style={styles.discoverContent}>
-                <Text style={styles.discoverTitle}>Discover San Jose</Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* Quick Actions Box */}
-            <View style={[styles.card, styles.quickActionsBox]}>
-              <View style={styles.quickActionsGrid}>
-                <Image 
-                  source={require('@/assets/images/google.jpeg')}
-                  style={styles.quickActionImage}
-                />
-                <Image 
-                  source={require('@/assets/images/meta.jpeg')}
-                  style={styles.quickActionImage}
-                />
-                <Image 
-                  source={require('@/assets/images/discord.png')}
-                  style={styles.quickActionImage}
-                />
-                <Image 
-                  source={require('@/assets/images/pizza.png')}
-                  style={styles.quickActionImage}
-                />
-              </View>
-              <Text style={styles.quickActionLabel}>Upcoming Events</Text>
             </View>
-          </View>
-
-          {/* Roommates Card Container */}
-          <View style={styles.cardContainer}>
-            <View style={[styles.card, styles.roommateCard]}>
-              <Image 
-                source={require('@/assets/images/joe-west.jpeg')}
-                style={styles.roommateImage}
+            <View style={styles.progressItem}>
+              <Text style={styles.progressLabel}>Career</Text>
+              <Progress.Bar 
+                progress={0.4}
+                width={null}
+                height={8}
+                color={colors.primary}
+                unfilledColor={colors.gray100}
+                borderWidth={0}
+                borderRadius={4}
+                style={styles.progressBar}
               />
-              <View style={styles.roommateDarkOverlay} />
-              <Text style={styles.roommateLabel}>Roommates?</Text>
             </View>
-          </View>
-        </ScrollView>
-
-        {/* Dots */}
-        <View style={styles.dotsContainer}>
-          <View style={[styles.dot, activeCardIndex === 0 && styles.dotActive]} />
-          <View style={[styles.dot, activeCardIndex === 1 && styles.dotActive]} />
-          <View style={[styles.dot, activeCardIndex === 2 && styles.dotActive]} />
-        </View>
-
-        {/* Bri's Message */}
-        <View style={[styles.card, styles.messageCard]}>
-          <View style={styles.messageHeader}>
-            <Image 
-              source={require('@/assets/images/bri-avatar.png')}
-              style={styles.briAvatar}
-            />
-            <Text style={styles.messageText}>
-              We're having a club fair next week! Interested in getting involved?
-            </Text>
-          </View>
-        </View>
-
-        {/* Trending Posts */}
-        <View style={styles.trendingSection}>
-          <Text style={styles.sectionTitle}>Trending Posts</Text>
-          <TouchableOpacity style={[styles.card, styles.trendingCard]} onPress={() => router.push('/feed')}>
-            <View style={styles.trendingContent}>
-              <Image 
-                source={require('@/assets/images/coding.jpeg')}
-                style={styles.trendingImage}
-              />
-              <View style={styles.trendingTextContainer}>
-                <Text style={styles.trendingTitle}>Software Intern Opportunity</Text>
-                <Text style={styles.trendingTime}>2 hours ago • 4 comments</Text>
-              </View>
+            <View style={styles.progressDateContainer}>
+              <Text style={styles.progressDate}>Apr 20</Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.gray400} />
             </View>
           </TouchableOpacity>
+
+          {/* Horizontal Scrolling Cards */}
+          <ScrollView 
+            horizontal 
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onScroll={(event) => {
+              const contentOffset = event.nativeEvent.contentOffset.x;
+              const viewSize = event.nativeEvent.layoutMeasurement.width;
+              const newIndex = Math.round(contentOffset / viewSize);
+              setActiveTab(TABS[newIndex]);
+            }}
+            scrollEventThrottle={16}
+          >
+            <View style={styles.cardContainer}>
+              {/* Discover San Jose Card */}
+              <TouchableOpacity 
+                style={[styles.card, styles.discoverCard]} 
+                onPress={() => router.push('/discover')}
+              >
+                <Image 
+                  source={require('@/assets/images/san-jose.jpg')}
+                  style={styles.cityImage}
+                />
+                <View style={styles.discoverContent}>
+                  <Text style={styles.discoverTitle}>Discover San Jose</Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* Upcoming Events Box */}
+              <View style={[styles.card, styles.quickActionsBox]}>
+                <View style={styles.quickActionsGrid}>
+                  {/* Always use hardcoded images */}
+                  <Image 
+                    source={require('@/assets/images/google.jpeg')}
+                    style={styles.quickActionImage}
+                  />
+                  <Image 
+                    source={require('@/assets/images/meta.jpeg')}
+                    style={styles.quickActionImage}
+                  />
+                  <Image 
+                    source={require('@/assets/images/discord.png')}
+                    style={styles.quickActionImage}
+                  />
+                  <Image 
+                    source={require('@/assets/images/pizza.png')}
+                    style={styles.quickActionImage}
+                  />
+                </View>
+                <TouchableOpacity onPress={() => router.push('/(studying)/events')}>
+                  <Text style={styles.quickActionLabel}>Upcoming Events</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Roommates Card Container */}
+            <View style={styles.cardContainer}>
+              <View style={[styles.card, styles.roommateCard]}>
+                <Image 
+                  source={require('@/assets/images/joe-west.jpeg')}
+                  style={styles.roommateImage}
+                />
+                <View style={styles.roommateDarkOverlay} />
+                <Text style={styles.roommateLabel}>Roommates?</Text>
+              </View>
+            </View>
+          </ScrollView>
+
+          {/* Dots */}
+          <View style={styles.dotsContainer}>
+            <View style={[styles.dot, activeTab === 'Personal' && styles.dotActive]} />
+            <View style={[styles.dot, activeTab === 'Career' && styles.dotActive]} />
+          </View>
+
+          {/* Bri's Message */}
+          <View style={[styles.card, styles.messageCard]}>
+            <View style={styles.messageHeader}>
+              <Image 
+                source={require('@/assets/images/bri-avatar.png')}
+                style={styles.briAvatar}
+              />
+              <Text style={styles.messageText}>
+                We're having a club fair next week! Interested in getting involved?
+              </Text>
+            </View>
+          </View>
+
+          {/* Trending Posts */}
+          <View style={styles.trendingSection}>
+            <Text style={styles.sectionTitle}>Trending Posts</Text>
+            <TouchableOpacity style={[styles.card, styles.trendingCard]} onPress={() => router.push('/feed')}>
+              <View style={styles.trendingContent}>
+                <Image 
+                  source={require('@/assets/images/coding.jpeg')}
+                  style={styles.trendingImage}
+                />
+                <View style={styles.trendingTextContainer}>
+                  <Text style={styles.trendingTitle}>Software Intern Opportunity</Text>
+                  <Text style={styles.trendingTime}>2 hours ago • 4 comments</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
-    </ScrollView>
-  );
+      </ScrollView>
+    );
+  };
 
   const renderCareerTab = () => (
     <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
@@ -874,9 +897,10 @@ const styles = StyleSheet.create<StyleProps>({
     fontSize: 11,
     fontWeight: '600',
     color: colors.gray900,
-    position: 'absolute',
+    position: 'relative',
     bottom: spacing.xs,
     width: '100%',
+    marginTop:spacing.xs,
     textAlign: 'center',
     paddingHorizontal: spacing.xs,
   },
@@ -999,11 +1023,84 @@ const styles = StyleSheet.create<StyleProps>({
     marginBottom: spacing.lg,
   },
   eventsCard: {
+    flex: 0.7,
+    height: 220,
+    padding: spacing.md,
     backgroundColor: colors.white,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.gray200,
-    padding: spacing.md,
+  },
+  eventsCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
+  eventsCardTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.gray900,
+  },
+  viewAllButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  viewAllText: {
+    fontSize: 14,
+    color: colors.primary,
+    fontWeight: '500',
+  },
+  eventsGrid: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+  },
+  eventPreview: {
+    width: '48%',
+    marginBottom: spacing.sm,
+    position: 'relative',
+  },
+  eventPreviewImage: {
+    width: '100%',
+    aspectRatio: 1.5,
+    borderRadius: 8,
+  },
+  eventPreviewTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginTop: spacing.xs,
+  },
+  eventTypeBadge: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  eventTypeText: {
+    fontSize: 10,
+    color: colors.white,
+    fontWeight: '500',
+  },
+  eventsLoadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  noEventsContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  noEventsText: {
+    fontSize: 14,
+    color: colors.gray400,
+    marginTop: spacing.sm,
   },
   eventItem: {
     flexDirection: 'row',
@@ -1180,7 +1277,7 @@ const styles = StyleSheet.create<StyleProps>({
     height: 120,
   },
   discoverCardHighlight: {
-    top: 425,
+    top: 421,
     left: spacing.lg,
     right: '40%',
     height: 110,
@@ -1345,6 +1442,11 @@ const styles = StyleSheet.create<StyleProps>({
   tooltipNavigationDotActive: {
     backgroundColor: colors.primary,
     width: 24,
+  },
+  progressDateContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
 }); 
  

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -14,6 +14,8 @@ import {
   ViewStyle,
   TextStyle,
   ImageStyle,
+  UIManager,
+  Text as RNText,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -23,9 +25,19 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
 import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
+import { ProgressBarProps } from '../../types';
+import { Progress } from '../../components/ui/Progress';
+import { useTimeline } from '@/lib/hooks/useTimeline';
+import { getUserProfile } from '@/lib/firebase';
+import { UserProfile } from '@/types/profile';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { TIMELINE_TASKS } from '@/lib/timeline-data';
 
-const tasks = [
-  { id: 1, title: 'Write Statement of Purpose', completed: true },
+// We'll replace this with dynamic tasks from the timeline
+const FALLBACK_TASKS = [
+  { id: 1, title: 'Write Statement of Purpose', completed: false },
   { id: 2, title: 'Request Letters of Recommendation', completed: false },
   { id: 3, title: 'Gather Financial Documents', completed: false },
 ];
@@ -86,6 +98,7 @@ interface HighlightDimensions {
 interface TutorialOverlayProps {
   highlightedElement: string;
   dimensions: HighlightDimensions | null;
+  onFinish: () => void;
 }
 
 const TutorialTooltip: React.FC<TutorialTooltipProps> = ({ step, onNext, onFinish, style }) => (
@@ -111,7 +124,7 @@ const TutorialTooltip: React.FC<TutorialTooltipProps> = ({ step, onNext, onFinis
   </View>
 );
 
-const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ highlightedElement, dimensions }) => {
+const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ highlightedElement, dimensions, onFinish }) => {
   if (!dimensions) return null;
   const { x, y, width, height } = dimensions;
 
@@ -141,6 +154,18 @@ const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ highlightedElement, d
   );
 };
 
+const ProgressBar: React.FC<ProgressBarProps> = ({ progress, color, style, unfilledColor, borderColor, width, height }) => (
+  <Progress.Bar
+    progress={progress}
+    color={color}
+    style={style}
+    unfilledColor={unfilledColor}
+    borderColor={borderColor}
+    width={width}
+    height={height}
+  />
+);
+
 export default function ApplyingHome() {
   const router = useRouter();
   const { user } = useAuth();
@@ -150,44 +175,111 @@ export default function ApplyingHome() {
   const [highlightedElement, setHighlightedElement] = useState('');
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
-  const completedTasks = tasks.filter(task => task.completed).length;
+  
+  // State for timeline tasks
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [timelineTasks, setTimelineTasks] = useState<{ id: string; title: string; completed: boolean; }[]>(FALLBACK_TASKS.map(task => ({
+    id: String(task.id),  // Convert number to string
+    title: task.title,
+    completed: task.completed
+  })));
+  const [isLoading, setIsLoading] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
 
-  // Force tutorial to show for testing
+  // Get user ID from AsyncStorage if not available from auth
   useEffect(() => {
-    // For testing purposes, force the tutorial to show
-    setShowTutorial(true);
-    setCurrentStep(1);
-    
-    // Animate the tooltip in
-    Animated.spring(tooltipAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-    }).start();
-    
-    // Comment out the actual tutorial check for now
-    /*
-    const checkTutorialStatus = async () => {
+    const getUserIdFromStorage = async () => {
       try {
-        const isCompleted = await getTutorialStatus('APPLYING');
-        console.log('Applying tutorial status:', isCompleted);
-        if (!isCompleted) {
-          setShowTutorial(true);
-          setCurrentStep(1);
-          // Animate the tooltip in
-          Animated.spring(tooltipAnim, {
-            toValue: 1,
-            useNativeDriver: true,
-          }).start();
+        if (!user) {
+          // No authenticated user, try to get from AsyncStorage
+          const storedUserId = await AsyncStorage.getItem('currentUserId');
+          console.log('Got user ID from AsyncStorage:', storedUserId);
+          if (storedUserId) {
+            setUserId(storedUserId);
+          } else {
+            console.warn('No user ID found in AsyncStorage');
+          }
+        } else {
+          // User is authenticated, use their ID
+          setUserId(user.uid);
         }
       } catch (error) {
-        console.error('Error checking tutorial status:', error);
-        // Default to showing tutorial if there's an error
-        setShowTutorial(true);
-        setCurrentStep(1);
+        console.error('Error getting userId from AsyncStorage:', error);
       }
     };
+    
+    getUserIdFromStorage();
+  }, [user]);
+
+  // Fetch user profile from Firestore
+  const fetchProfileFromFirestore = async (id: string) => {
+    try {
+      console.log('Fetching profile from Firestore for user:', id);
+      const userDoc = await getDoc(doc(db, 'users', id));
+      
+      if (userDoc.exists()) {
+        const data = userDoc.data() as UserProfile;
+        return data;
+      }
+      
+      console.log('No document found in Firestore');
+      return null;
+    } catch (error) {
+      console.error('Error fetching from Firestore:', error);
+      return null;
+    }
+  };
+
+  // Fetch user profile and timeline tasks
+  useEffect(() => {
+    const fetchProfile = async () => {
+      if (!userId) {
+        console.log('No user ID available yet');
+        return;
+      }
+      
+      setIsLoading(true);
+      
+      try {
+        // Try direct Firestore access since we have the userId
+        const profile = await fetchProfileFromFirestore(userId);
+        
+        if (profile) {
+          setUserProfile(profile);
+          
+          // Get the top 3 tasks based on degree type
+          const tasks = profile.preferences?.degreeType === 'UG' 
+            ? TIMELINE_TASKS.UG 
+            : TIMELINE_TASKS.MS;
+          
+          // Get top 3 tasks
+          const topThreeTasks = tasks.slice(0, 3).map(task => ({
+            id: task.id,
+            title: task.name,
+            completed: task.completed
+          }));
+          
+          setTimelineTasks(topThreeTasks);
+        }
+      } catch (error) {
+        console.error('Error fetching user profile:', error);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    
+    fetchProfile();
+  }, [userId]);
+
+  const completedTasks = timelineTasks.filter(task => task.completed).length;
+
+  useEffect(() => {
+    const checkTutorialStatus = async () => {
+      const tutorialCompleted = await getTutorialStatus('APPLYING');
+      setShowTutorial(!tutorialCompleted);
+    };
+    
     checkTutorialStatus();
-    */
   }, []);
 
   useEffect(() => {
@@ -240,19 +332,18 @@ export default function ApplyingHome() {
     if (currentStep < TUTORIAL_STEPS.length) {
       setCurrentStep(currentStep + 1);
     } else {
-      handleFinishTutorial();
+      handleTutorialComplete();
     }
   };
 
-  const handleFinishTutorial = async () => {
-    try {
-      await setTutorialCompleted('APPLYING');
-      setShowTutorial(false);
-      setCurrentStep(1);
-    } catch (error) {
-      console.error('Error finishing tutorial:', error);
-    }
-  };
+  const handleTutorialComplete = useCallback(() => {
+    setShowTutorial(false);
+    setTutorialCompleted('APPLYING');
+    
+    // Reset tutorial state
+    setCurrentStep(0);
+    tooltipAnim.setValue(0);
+  }, [tooltipAnim]);
 
   const renderTutorial = () => {
     if (!showTutorial) return null;
@@ -266,12 +357,13 @@ export default function ApplyingHome() {
           <TutorialOverlay
             highlightedElement={highlightedElement}
             dimensions={highlightDimensions}
+            onFinish={handleTutorialComplete}
           />
           
           <TutorialTooltip
             step={currentTutorialStep}
             onNext={handleNextStep}
-            onFinish={handleFinishTutorial}
+            onFinish={handleTutorialComplete}
             style={styles[`tooltipPosition${currentTutorialStep.target}`]}
           />
         </View>
@@ -295,6 +387,10 @@ export default function ApplyingHome() {
       ],
       { cancelable: true }
     );
+  };
+
+  const handleTaskPress = () => {
+    router.push("/(applying)/timeline");
   };
 
   return (
@@ -321,7 +417,7 @@ export default function ApplyingHome() {
           </View>
 
           {/* Application Path Section */}
-          <View style={styles.pathContainer}>
+          <TouchableOpacity style={styles.pathContainer} onPress={handleTaskPress}>
             <View style={styles.imageContainer}>
               <Image 
                 source={require('@/assets/images/student-character.png')}
@@ -332,11 +428,11 @@ export default function ApplyingHome() {
             <View style={styles.pathContent}>
               <View style={styles.pathHeader}>
                 <Text style={styles.pathTitle}>Your Application Path</Text>
-                <Text style={styles.pathProgress}>{completedTasks} of {tasks.length} tasks complete</Text>
+                <Text style={styles.pathProgress}>{completedTasks} of {timelineTasks.length} tasks complete</Text>
               </View>
               
               <View style={styles.tasksContainer}>
-                {tasks.map((task) => (
+                {timelineTasks.map((task) => (
                   <View key={task.id} style={styles.taskCard}>
                     <View style={[styles.checkCircle, task.completed && styles.checkCircleCompleted]}>
                       {task.completed ? (
@@ -350,7 +446,7 @@ export default function ApplyingHome() {
                 ))}
               </View>
             </View>
-          </View>
+          </TouchableOpacity>
 
           {/* Bri's Tip */}
           <View style={styles.tipCard}>
@@ -379,11 +475,16 @@ export default function ApplyingHome() {
           {/* Today's Focus */}
           <View style={styles.section}>
             <Text style={styles.pathTitle}>Today's Focus</Text>
-            <TouchableOpacity style={styles.focusCard}>
+            <TouchableOpacity 
+              style={styles.focusCard}
+              onPress={() => router.push("/(applying)/timeline")}
+            >
               <Ionicons name="arrow-up-outline" size={24} color={colors.primary} />
               <View style={styles.focusContent}>
-                <Text style={styles.focusTitle}>Upload a sample SOP</Text>
-                <Text style={styles.focusSubtitle}>Upload File</Text>
+                <Text style={styles.focusTitle}>
+                  {timelineTasks[0]?.title || "Check your timeline"}
+                </Text>
+                <Text style={styles.focusSubtitle}>View Timeline</Text>
               </View>
             </TouchableOpacity>
           </View>
@@ -407,14 +508,14 @@ export default function ApplyingHome() {
         </TouchableOpacity>
         <TouchableOpacity 
           style={styles.navItem} 
-          onPress={() => router.push('/timeline')}
+          onPress={() => router.push('/(applying)/timeline')}
         >
           <Ionicons name="time-outline" size={24} color={colors.gray400} />
           <Text style={styles.navTextInactive}>Timeline</Text>
         </TouchableOpacity>
         <TouchableOpacity 
           style={styles.navItem} 
-          onPress={() => router.push('/bri')}
+          onPress={() => router.push('/(applying)/bri')}
         >
           <Ionicons name="chatbubble-outline" size={24} color={colors.gray400} />
           <Text style={styles.navTextInactive}>Bri</Text>

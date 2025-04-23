@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,20 +9,120 @@ import {
   useWindowDimensions,
   Platform,
   SafeAreaView,
-  Image
+  Image,
+  ActivityIndicator,
+  RefreshControl
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { DISCOVERY_SECTIONS, DiscoverySection, DiscoveryItem } from '../types/discovery';
 import { colors, spacing } from '../lib/theme';
+import { useAuth } from '@/lib/auth';
+import { getUserProfile } from '@/lib/firebase';
+import { useDiscoveryFeed } from '@/lib/hooks/useDiscoveryFeed';
+import { UserProfile } from '@/types/profile';
+import { DiscoveryItem, DiscoverySection } from '@/types/discovery';
+import DiscoverQuiz from '@/components/ui/DiscoverQuiz';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DiscoveryQuizResult } from '@/components/ui/DiscoverQuiz';
 
 export default function DiscoveryScreen() {
   const { width } = useWindowDimensions();
   const router = useRouter();
+  const { user } = useAuth();
   const cardWidth = width * 0.8;
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showQuiz, setShowQuiz] = useState(false);
+  const [quizCompleted, setQuizCompleted] = useState(false);
+
+  // Load user profile and check if quiz has been completed
+  useEffect(() => {
+    const loadUserProfile = async () => {
+      if (user) {
+        try {
+          const profile = await getUserProfile(user.uid);
+          setUserProfile(profile);
+          
+          // Check if quiz has been completed before
+          const hasCompletedQuiz = await AsyncStorage.getItem(`discovery_quiz_completed_${user.uid}`);
+          
+          // Show quiz if:
+          // 1. User hasn't completed it before
+          // 2. User doesn't have discovery preferences set
+          if (!hasCompletedQuiz && (!profile?.preferences?.discovery || 
+              Object.keys(profile?.preferences?.discovery || {}).length === 0)) {
+            setShowQuiz(true);
+            setQuizCompleted(false);
+          } else {
+            setQuizCompleted(true);
+          }
+        } catch (error) {
+          console.error('Error loading user profile:', error);
+        }
+      } else {
+        // For non-logged in users, show quiz by default
+        setShowQuiz(true);
+      }
+    };
+    
+    loadUserProfile();
+  }, [user]);
+
+  // Only fetch discovery feed if quiz is completed or user is logged out
+  const shouldFetchData = quizCompleted || !user;
+  
+  // Use the discovery feed hook
+  const { sections, loading, error, refreshData } = useDiscoveryFeed(
+    shouldFetchData ? userProfile : null
+  );
+  
+  useEffect(() => {
+    console.log('Discovery feed results:', { 
+      sectionsCount: sections.length, 
+      loading, 
+      error: error?.message,
+      userProfile: userProfile?.id ? 'Available' : 'Not Available',
+      quizCompleted,
+      shouldFetchData
+    });
+  }, [sections, loading, error, userProfile, quizCompleted, shouldFetchData]);
+
+  const handleQuizComplete = async (preferences: DiscoveryQuizResult) => {
+    setShowQuiz(false);
+    setQuizCompleted(true);
+    
+    // Store that user has completed the quiz
+    if (user) {
+      try {
+        await AsyncStorage.setItem(`discovery_quiz_completed_${user.uid}`, 'true');
+        
+        // Update user profile with new preferences
+        if (userProfile) {
+          setUserProfile({
+            ...userProfile,
+            preferences: {
+              ...userProfile.preferences,
+              discovery: preferences.discovery
+            }
+          });
+        }
+        
+        // Refresh data to show personalized content
+        await refreshData();
+      } catch (error) {
+        console.error('Error saving quiz completion status:', error);
+      }
+    }
+  };
 
   const handleOpenMap = (mapLink: string) => {
     Linking.openURL(mapLink);
+  };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refreshData();
+    setRefreshing(false);
   };
 
   const renderItem = (item: DiscoveryItem) => (
@@ -56,6 +156,16 @@ export default function DiscoveryScreen() {
         </Text>
       )}
 
+      {item.tags && item.tags.length > 0 && (
+        <View style={styles.tagsContainer}>
+          {item.tags.map((tag, index) => (
+            <View key={index} style={styles.tagPill}>
+              <Text style={styles.tagText}>#{tag}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
       <View style={styles.itemFooter}>
         <TouchableOpacity 
           style={styles.mapButton}
@@ -75,7 +185,13 @@ export default function DiscoveryScreen() {
           <Ionicons name={section.icon as any} size={24} color="#333" />
           <Text style={styles.sectionTitle}>{section.title}</Text>
         </View>
-        <TouchableOpacity style={styles.seeAllButton}>
+        <TouchableOpacity 
+          style={styles.seeAllButton}
+          onPress={() => router.push({
+            pathname: '/discovery-list',
+            params: { category: section.id, title: section.title }
+          })}
+        >
           <Text style={styles.seeAllText}>See All</Text>
           <Ionicons name="chevron-forward-outline" size={16} color="#007AFF" />
         </TouchableOpacity>
@@ -110,15 +226,63 @@ export default function DiscoveryScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView 
+        style={styles.scrollView} 
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+          />
+        }
+      >
         <Text style={styles.subtitle}>Find essential services near you</Text>
-        {DISCOVERY_SECTIONS.map(renderSection)}
+        
+        {/* Show loading state while waiting for quiz to complete */}
+        {!quizCompleted && user ? (
+          <View style={styles.loadingContainer}>
+            <Text style={styles.loadingText}>
+              Complete the preferences quiz to see personalized recommendations
+            </Text>
+          </View>
+        ) : loading && sections.length === 0 ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.loadingText}>Loading discovery data...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.errorContainer}>
+            <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
+            <Text style={styles.errorText}>
+              Unable to load discovery data. Please try again later.
+            </Text>
+          </View>
+        ) : sections.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Ionicons name="search-outline" size={48} color={colors.gray400} />
+            <Text style={styles.emptyText}>
+              No discovery items found. Please check back later.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {sections.map(renderSection)}
+          </>
+        )}
+
         <View style={styles.footer}>
           <Text style={styles.footerText}>
             All locations are verified and recommended by international students
           </Text>
         </View>
       </ScrollView>
+      
+      {/* Discovery Preferences Quiz - show for all users by default */}
+      <DiscoverQuiz 
+        userId={user?.uid || 'guest'}
+        visible={showQuiz} 
+        onComplete={handleQuizComplete} 
+      />
     </SafeAreaView>
   );
 }
@@ -249,6 +413,22 @@ const styles = StyleSheet.create({
     color: '#666',
     marginBottom: 12,
   },
+  tagsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 12,
+    gap: 6,
+  },
+  tagPill: {
+    backgroundColor: '#f0f9ff',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  tagText: {
+    fontSize: 12,
+    color: '#0077cc',
+  },
   itemFooter: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -274,6 +454,39 @@ const styles = StyleSheet.create({
   footerText: {
     fontSize: 14,
     color: '#666',
+    textAlign: 'center',
+  },
+  loadingContainer: {
+    padding: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    fontSize: 16,
+    color: colors.gray600,
+    marginTop: spacing.md,
+    textAlign: 'center',
+  },
+  errorContainer: {
+    padding: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorText: {
+    fontSize: 16,
+    color: colors.error,
+    marginTop: spacing.md,
+    textAlign: 'center',
+  },
+  emptyContainer: {
+    padding: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyText: {
+    fontSize: 16,
+    color: colors.gray600,
+    marginTop: spacing.md,
     textAlign: 'center',
   },
 }); 

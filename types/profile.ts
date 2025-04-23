@@ -5,6 +5,7 @@ export interface ChecklistItem {
   name: string;
   description: string;
   completed: boolean;
+  links?: string[];
 }
 
 export interface StageChecklist {
@@ -18,6 +19,23 @@ export interface ProfileCompletion {
   CPT?: StageChecklist;
 }
 
+export interface UserPreferences {
+  country?: string;
+  degreeType?: 'UG' | 'MS' | 'PhD';
+  major?: string;
+  moveDate?: string;
+  selectedChallenges?: string[];
+  checklistStyle?: string;
+  discovery?: {
+    dietary?: string[];  // vegetarian, halal, vegan, etc.
+    grocery?: string[];  // Indian, Mexican, Asian, etc.
+    restaurant?: string[]; // Budget, Fast-food, Fine-dining, etc.
+    housing?: string[];  // On-campus, Shared, Studio, etc.
+    favoriteCategories?: string[]; // Categories the user frequently visits
+    favorites?: string[]; // IDs of favorite items
+  };
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -29,6 +47,7 @@ export interface UserProfile {
   careerGoals?: string[];
   bio?: string;
   profileCompletion?: ProfileCompletion;
+  preferences?: UserPreferences;
 }
 
 export const CHECKLIST_ITEMS: Record<StudentStage, ChecklistItem[]> = {

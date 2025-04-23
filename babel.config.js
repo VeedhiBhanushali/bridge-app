@@ -13,8 +13,7 @@ module.exports = function (api) {
       ["module:react-native-dotenv", {
         moduleName: "@env",
         path: ".env",
-        blacklist: null,
-        whitelist: ["EXPO_PUBLIC_OPENAI_API_KEY"],
+        allowlist: ["EXPO_PUBLIC_OPENAI_API_KEY"],
         safe: false,
         allowUndefined: true,
       }],

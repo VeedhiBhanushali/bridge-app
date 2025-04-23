@@ -48,6 +48,16 @@ export default function StudyingLayout() {
       />
       
       <Tabs.Screen
+        name="events"
+        options={{
+          title: 'Events',
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="calendar-outline" size={24} color={color} />
+          ),
+        }}
+      />
+      
+      <Tabs.Screen
         name="bri"
         options={{
           title: 'Bri',

@@ -15,11 +15,8 @@ module.exports = (() => {
     ...resolver,
     assetExts: resolver.assetExts.filter((ext) => ext !== 'svg'),
     sourceExts: [...resolver.sourceExts, 'svg'],
-    useWatchman: false, // Disable watchman to reduce file watching overhead
+    // Fast resolver is now enabled by default in SDK 52
   };
-
-  config.maxWorkers = 2; // Reduce the number of workers
-  config.resetCache = true; // Clear cache on start
 
   return config;
 })(); 

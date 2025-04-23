@@ -16,7 +16,9 @@ import {
   getDoc,
   setDoc,
   where,
-  deleteDoc
+  deleteDoc,
+  limit,
+  documentId
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { 
@@ -29,6 +31,7 @@ import {
 import { Club, Nudge, NUDGE_TRIGGERS } from '../types/dashboard';
 import { TimelineEvent } from '../types/timeline';
 import { Mentor, MentorRequest, MentorMatch } from '../types/mentor';
+import { DiscoveryItem, DiscoverySection, DiscoveryPreferences } from '../types/discovery';
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -532,6 +535,214 @@ export const checkAndUpdateStage = async (userId: string, userProfile: UserProfi
   } catch (error) {
     console.error('Error checking and updating stage:', error);
     throw error;
+  }
+};
+
+// Discovery functions
+export const getDiscoveryItems = async (category: string, itemLimit = 10): Promise<DiscoveryItem[]> => {
+  try {
+    const itemsRef = collection(db, 'discovery', category, 'items');
+    const q = query(itemsRef, orderBy('rating', 'desc'), limit(itemLimit));
+    const snapshot = await getDocs(q);
+    
+    if (snapshot.empty) {
+      console.log(`No discovery items found for category: ${category}`);
+      return [];
+    }
+    
+    return snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    } as DiscoveryItem));
+  } catch (error) {
+    console.error(`Error getting discovery items for ${category}:`, error);
+    return [];
+  }
+};
+
+export const getAllDiscoveryCategories = async (): Promise<string[]> => {
+  try {
+    const categoryRef = collection(db, 'discovery');
+    const snapshot = await getDocs(categoryRef);
+    
+    if (snapshot.empty) {
+      console.log('No discovery categories found');
+      return [];
+    }
+    
+    return snapshot.docs.map(doc => doc.id);
+  } catch (error) {
+    console.error('Error getting discovery categories:', error);
+    return [];
+  }
+};
+
+export const getDiscoverySection = async (categoryId: string, itemLimit = 5): Promise<DiscoverySection | null> => {
+  try {
+    // Get the category document to retrieve metadata
+    const categoryDoc = await getDoc(doc(db, 'discovery', categoryId));
+    
+    if (!categoryDoc.exists()) {
+      console.log(`Category not found: ${categoryId}`);
+      return null;
+    }
+    
+    const categoryData = categoryDoc.data();
+    
+    // Get items for this category
+    const items = await getDiscoveryItems(categoryId, itemLimit);
+    
+    return {
+      id: categoryId,
+      title: categoryData.title || categoryId,
+      icon: categoryData.icon || 'help-circle-outline',
+      items
+    };
+  } catch (error) {
+    console.error(`Error getting discovery section for ${categoryId}:`, error);
+    return null;
+  }
+};
+
+export const getDiscoverySections = async (categories: string[] = []): Promise<DiscoverySection[]> => {
+  try {
+    // If no categories specified, get all categories
+    let categoriesToFetch = categories;
+    if (categories.length === 0) {
+      categoriesToFetch = await getAllDiscoveryCategories();
+    }
+    
+    const sections: DiscoverySection[] = [];
+    
+    // Fetch each category
+    for (const category of categoriesToFetch) {
+      const section = await getDiscoverySection(category);
+      if (section && section.items.length > 0) {
+        sections.push(section);
+      }
+    }
+    
+    return sections;
+  } catch (error) {
+    console.error('Error getting discovery sections:', error);
+    return [];
+  }
+};
+
+export const getUserDiscoveryPreferences = async (userId: string): Promise<DiscoveryPreferences | null> => {
+  try {
+    const userDoc = await getDoc(doc(db, 'users', userId));
+    
+    if (!userDoc.exists()) {
+      console.log(`User not found: ${userId}`);
+      return null;
+    }
+    
+    const userData = userDoc.data() as UserProfile;
+    
+    // Check if user has discovery preferences
+    return userData.preferences?.discovery || null;
+  } catch (error) {
+    console.error('Error getting user discovery preferences:', error);
+    return null;
+  }
+};
+
+export const updateUserDiscoveryPreferences = async (
+  userId: string, 
+  preferences: DiscoveryPreferences
+): Promise<void> => {
+  try {
+    const userDoc = await getDoc(doc(db, 'users', userId));
+    
+    if (!userDoc.exists()) {
+      throw new Error(`User not found: ${userId}`);
+    }
+    
+    const userData = userDoc.data() as UserProfile;
+    
+    // Update preferences
+    await updateDoc(doc(db, 'users', userId), {
+      'preferences.discovery': {
+        ...userData.preferences?.discovery,
+        ...preferences
+      }
+    });
+  } catch (error) {
+    console.error('Error updating user discovery preferences:', error);
+    throw error;
+  }
+};
+
+export const markDiscoveryItemAsFavorite = async (userId: string, itemId: string): Promise<void> => {
+  try {
+    await updateDoc(doc(db, 'users', userId), {
+      'preferences.discovery.favorites': arrayUnion(itemId)
+    });
+  } catch (error) {
+    console.error('Error marking discovery item as favorite:', error);
+    throw error;
+  }
+};
+
+export const removeDiscoveryItemFromFavorites = async (userId: string, itemId: string): Promise<void> => {
+  try {
+    await updateDoc(doc(db, 'users', userId), {
+      'preferences.discovery.favorites': arrayRemove(itemId)
+    });
+  } catch (error) {
+    console.error('Error removing discovery item from favorites:', error);
+    throw error;
+  }
+};
+
+export const getUserFavoriteDiscoveryItems = async (userId: string): Promise<DiscoveryItem[]> => {
+  try {
+    const userDoc = await getDoc(doc(db, 'users', userId));
+    
+    if (!userDoc.exists()) {
+      console.log(`User not found: ${userId}`);
+      return [];
+    }
+    
+    const userData = userDoc.data() as UserProfile;
+    const favorites = userData.preferences?.discovery?.favorites || [];
+    
+    if (favorites.length === 0) {
+      return [];
+    }
+    
+    // For each favorite, we need to find its category first, then get the item
+    const items: DiscoveryItem[] = [];
+    
+    // Get all discovery categories
+    const categories = await getAllDiscoveryCategories();
+    
+    // For each category, check if items exist
+    for (const category of categories) {
+      // This could be optimized with a more direct query if we stored category with the favorite ID
+      const itemsRef = collection(db, 'discovery', category, 'items');
+      
+      // Query in batches of 10 IDs at a time (Firestore limit)
+      const batchSize = 10;
+      for (let i = 0; i < favorites.length; i += batchSize) {
+        const batch = favorites.slice(i, i + batchSize);
+        const q = query(itemsRef, where(documentId(), 'in', batch));
+        const snapshot = await getDocs(q);
+        
+        snapshot.forEach(doc => {
+          items.push({
+            id: doc.id,
+            ...doc.data(),
+          } as DiscoveryItem);
+        });
+      }
+    }
+    
+    return items;
+  } catch (error) {
+    console.error('Error getting user favorite discovery items:', error);
+    return [];
   }
 };
 

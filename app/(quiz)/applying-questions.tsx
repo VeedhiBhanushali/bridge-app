@@ -56,7 +56,7 @@ export default function ApplyingQuestionsScreen() {
   const { user } = useAuth();
   const [formData, setFormData] = useState({
     country: '',
-    degreeType: '',
+    degreeType: 'MS',
     major: '',
     moveDate: new Date(),
     selectedChallenges: [] as string[],
@@ -67,19 +67,60 @@ export default function ApplyingQuestionsScreen() {
 
   const handleSave = async () => {
     try {
-      if (user?.uid) {
-        await setDoc(doc(db, 'users', user.uid), {
-          stage: 'APPLYING',
-          preferences: {
-            ...formData,
-            moveDate: formData.moveDate.toISOString(),
-          },
-          updatedAt: new Date(),
-        }, { merge: true });
+      console.log('Saving form data:', formData);
+      console.log('Current user:', user);
+      
+      // For testing purposes, allow saving even if user is null
+      // This lets us test the functionality in Expo Go
+      const testUserId = 'test-user-123';
+      const actualUserId = user?.uid || testUserId;
+      
+      // Save to user-specific document
+      const userData = {
+        id: actualUserId,
+        email: user?.email || 'test@example.com',
+        name: user?.displayName || 'Test User',
+        stage: 'APPLYING',
+        preferences: {
+          ...formData,
+          degreeType: formData.degreeType === 'UG' ? 'UG' : 
+                     formData.degreeType === 'MS' ? 'MS' : 
+                     formData.degreeType === 'PhD' ? 'PhD' : 'MS',
+          moveDate: formData.moveDate.toISOString(),
+        },
+        updatedAt: new Date(),
+        profileCompletion: {
+          APPLYING: {},
+          ADMITTED: {},
+          STUDYING: {},
+          CPT: {}
+        }
+      };
+      
+      console.log('Saving user data:', userData);
+      console.log('Saving to UID:', actualUserId);
+      
+      // Save to Firestore
+      await setDoc(doc(db, 'users', actualUserId), userData);
+      console.log('User data saved successfully');
+      
+      // Save the current user ID to AsyncStorage
+      try {
+        // Import AsyncStorage
+        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+        await AsyncStorage.setItem('currentUserId', actualUserId);
+        console.log('Saved user ID to AsyncStorage:', actualUserId);
+      } catch (asyncError) {
+        console.error('Error saving to AsyncStorage:', asyncError);
       }
-      router.replace('/(applying)');
+      
+      // Wait before navigation
+      setTimeout(() => {
+        console.log('Navigating to applying screen');
+        router.replace('/(applying)');
+      }, 1000);
     } catch (error) {
-      console.error('Error:', error);
+      console.error('Error saving user data:', error);
       router.replace('/(applying)');
     }
   };
@@ -91,6 +132,15 @@ export default function ApplyingQuestionsScreen() {
         ? prev.selectedChallenges.filter(c => c !== challenge)
         : [...prev.selectedChallenges, challenge],
     }));
+  };
+
+  const handleDegreeTypeSelect = (type: string) => {
+    const normalizedType = type === 'UG' ? 'UG' : 
+                         type === 'MS' ? 'MS' : 
+                         type === 'PhD' ? 'PhD' : 'MS';
+    
+    console.log('Selected degree type:', normalizedType); // Debug log
+    setFormData({ ...formData, degreeType: normalizedType });
   };
 
   const renderCountryPicker = () => {
@@ -210,7 +260,7 @@ export default function ApplyingQuestionsScreen() {
                   styles.optionCard,
                   formData.degreeType === type && styles.optionCardSelected,
                 ]}
-                onPress={() => setFormData({ ...formData, degreeType: type })}
+                onPress={() => handleDegreeTypeSelect(type)}
               >
                 <Ionicons 
                   name="school-outline"

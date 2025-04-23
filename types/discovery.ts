@@ -7,6 +7,8 @@ export interface DiscoveryItem {
   imageUrl?: string;
   rating?: number;
   distance?: string;
+  type: 'grocery' | 'restaurant' | 'essentials' | 'housing' | 'bank' | 'transportation' | 'sim-cards';
+  tags?: string[];
 }
 
 export interface DiscoverySection {
@@ -16,7 +18,17 @@ export interface DiscoverySection {
   items: DiscoveryItem[];
 }
 
-// Initial static data
+// User preferences related to discovery
+export interface DiscoveryPreferences {
+  dietary?: string[];  // vegetarian, halal, vegan, etc.
+  grocery?: string[];  // Indian, Mexican, Asian, etc.
+  restaurant?: string[]; // Budget, Fast-food, Fine-dining, etc.
+  housing?: string[];  // On-campus, Shared, Studio, etc.
+  favoriteCategories?: string[]; // Categories the user frequently visits
+  favorites?: string[]; // IDs of favorite items
+}
+
+// Initial static data (as fallback)
 export const DISCOVERY_SECTIONS: DiscoverySection[] = [
   {
     id: 'sim-cards',
@@ -31,7 +43,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         mapLink: 'https://goo.gl/maps/example1',
         imageUrl: 'https://example.com/tmobile.jpg',
         rating: 4.2,
-        distance: '0.5 mi'
+        distance: '0.5 mi',
+        type: 'sim-cards',
+        tags: ['budget', 'student-discount']
       },
       {
         id: 'att',
@@ -41,7 +55,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         mapLink: 'https://goo.gl/maps/example2',
         imageUrl: 'https://example.com/att.jpg',
         rating: 4.0,
-        distance: '0.8 mi'
+        distance: '0.8 mi',
+        type: 'sim-cards',
+        tags: ['international-plan', 'unlimited-data']
       },
       {
         id: 'verizon',
@@ -51,7 +67,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         mapLink: 'https://goo.gl/maps/example3',
         imageUrl: 'https://example.com/verizon.jpg',
         rating: 4.1,
-        distance: '1.2 mi'
+        distance: '1.2 mi',
+        type: 'sim-cards',
+        tags: ['no-contract', 'quick-setup']
       }
     ]
   },
@@ -67,7 +85,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '555 9th St, San Francisco, CA 94103',
         mapLink: 'https://goo.gl/maps/example4',
         rating: 4.5,
-        distance: '0.3 mi'
+        distance: '0.3 mi',
+        type: 'grocery',
+        tags: ['affordable', 'international', 'organic']
       },
       {
         id: 'whole-foods',
@@ -76,7 +96,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '399 4th St, San Francisco, CA 94107',
         mapLink: 'https://goo.gl/maps/example5',
         rating: 4.3,
-        distance: '0.7 mi'
+        distance: '0.7 mi',
+        type: 'grocery',
+        tags: ['organic', 'premium', 'vegan-options']
       },
       {
         id: 'safeway',
@@ -85,7 +107,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '298 King St, San Francisco, CA 94107',
         mapLink: 'https://goo.gl/maps/example6',
         rating: 4.0,
-        distance: '1.0 mi'
+        distance: '1.0 mi',
+        type: 'grocery',
+        tags: ['24-hour', 'student-discount']
       }
     ]
   },
@@ -101,7 +125,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '101 Market St, San Francisco, CA 94105',
         mapLink: 'https://goo.gl/maps/example7',
         rating: 4.4,
-        distance: '0.4 mi'
+        distance: '0.4 mi',
+        type: 'bank',
+        tags: ['student-account', 'international-transfers']
       },
       {
         id: 'bofa',
@@ -110,7 +136,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '788 Market St, San Francisco, CA 94102',
         mapLink: 'https://goo.gl/maps/example8',
         rating: 4.2,
-        distance: '0.6 mi'
+        distance: '0.6 mi',
+        type: 'bank',
+        tags: ['no-ssn-required', 'international-student-account']
       },
       {
         id: 'wells-fargo',
@@ -119,7 +147,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '464 California St, San Francisco, CA 94104',
         mapLink: 'https://goo.gl/maps/example9',
         rating: 4.1,
-        distance: '0.9 mi'
+        distance: '0.9 mi',
+        type: 'bank',
+        tags: ['currency-exchange', 'international-services']
       }
     ]
   },
@@ -135,7 +165,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: 'Student Center, San Francisco, CA 94132',
         mapLink: 'https://goo.gl/maps/example10',
         rating: 4.3,
-        distance: '0.2 mi'
+        distance: '0.2 mi',
+        type: 'housing',
+        tags: ['on-campus', 'roommate-matching']
       },
       {
         id: 'off-campus',
@@ -144,7 +176,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '123 Campus Way, San Francisco, CA 94132',
         mapLink: 'https://goo.gl/maps/example11',
         rating: 4.0,
-        distance: '0.3 mi'
+        distance: '0.3 mi',
+        type: 'housing',
+        tags: ['off-campus', 'verified-listings']
       },
       {
         id: 'student-apts',
@@ -153,7 +187,9 @@ export const DISCOVERY_SECTIONS: DiscoverySection[] = [
         address: '789 College Ave, San Francisco, CA 94132',
         mapLink: 'https://goo.gl/maps/example12',
         rating: 4.2,
-        distance: '0.5 mi'
+        distance: '0.5 mi',
+        type: 'housing',
+        tags: ['furnished', 'flexible-lease']
       }
     ]
   }

@@ -1,5 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+export type TutorialType = 
+  | 'APPLYING' 
+  | 'ADMITTED' 
+  | 'ADMITTED_YOUR_PATH'
+  | 'STUDYING';
+
 export const TUTORIAL_KEYS = {
   APPLYING: 'tutorial_completed_applying',
   ADMITTED: 'tutorial_completed_admitted',
@@ -7,22 +13,30 @@ export const TUTORIAL_KEYS = {
   STUDYING: 'tutorial_completed_studying',
 } as const;
 
-export type TutorialType = keyof typeof TUTORIAL_KEYS;
-
-export const getTutorialStatus = async (type: TutorialType): Promise<boolean> => {
+/**
+ * Get the tutorial completion status from AsyncStorage
+ * @param tutorialKey The tutorial key to check
+ * @returns Promise<boolean> Whether the tutorial has been completed
+ */
+export const getTutorialStatus = async (tutorialKey: TutorialType): Promise<boolean> => {
   try {
-    const status = await AsyncStorage.getItem(TUTORIAL_KEYS[type]);
+    const status = await AsyncStorage.getItem(TUTORIAL_KEYS[tutorialKey]);
     return status === 'true';
   } catch (error) {
-    console.error('Error getting tutorial status:', error);
+    console.error(`Error getting tutorial status for ${tutorialKey}:`, error);
     return false;
   }
 };
 
-export const setTutorialCompleted = async (type: TutorialType): Promise<void> => {
+/**
+ * Set the tutorial as completed in AsyncStorage
+ * @param tutorialKey The tutorial key to mark as completed
+ * @returns Promise<void>
+ */
+export const setTutorialCompleted = async (tutorialKey: TutorialType): Promise<void> => {
   try {
-    await AsyncStorage.setItem(TUTORIAL_KEYS[type], 'true');
+    await AsyncStorage.setItem(TUTORIAL_KEYS[tutorialKey], 'true');
   } catch (error) {
-    console.error('Error setting tutorial status:', error);
+    console.error(`Error setting tutorial completed for ${tutorialKey}:`, error);
   }
 }; 

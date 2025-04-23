@@ -1,103 +1,336 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView, SafeAreaView, TouchableOpacity, Platform } from 'react-native';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { View, StyleSheet, ScrollView, SafeAreaView, TouchableOpacity, Platform, Alert } from 'react-native';
 import Text from '@/components/ui/Text';
 import { colors, spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth';
+import { useTimeline } from '@/lib/hooks/useTimeline';
+import { getUserProfile } from '@/lib/firebase';
+import { UserProfile } from '@/types/profile';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-
-const APPLICATION_STEPS = [
-  {
-    id: 'research',
-    title: "Research Universities",
-    description: "Create a list of target schools and their requirements",
-    completed: true,
-    tasks: [
-      { text: "Research university rankings", completed: true },
-      { text: "Check admission requirements", completed: true },
-      { text: "Review program curriculum", completed: true },
-    ]
-  },
-  {
-    id: 'tests',
-    title: "Test Preparation",
-    description: "Study and schedule required tests (GRE, TOEFL, etc.)",
-    completed: false,
-    inProgress: true,
-    tasks: [
-      { text: "Register for GRE", completed: true },
-      { text: "Complete GRE practice tests", completed: false },
-      { text: "Schedule TOEFL exam", completed: false },
-    ]
-  },
-  {
-    id: 'documents',
-    title: "Application Documents",
-    description: "Prepare SOP, recommendations, and transcripts",
-    completed: false,
-    tasks: [
-      { text: "Write personal statement", completed: false },
-      { text: "Request recommendation letters", completed: false },
-      { text: "Order official transcripts", completed: false },
-    ]
-  },
-  {
-    id: 'financial',
-    title: "Financial Planning",
-    description: "Research costs and funding options",
-    completed: false,
-    tasks: [
-      { text: "Calculate total costs", completed: false },
-      { text: "Research scholarships", completed: false },
-      { text: "Prepare financial documents", completed: false },
-    ]
-  },
-  {
-    id: 'visa',
-    title: "Visa Process",
-    description: "Understand and prepare for visa requirements",
-    completed: false,
-    tasks: [
-      { text: "Research visa requirements", completed: false },
-      { text: "Gather required documents", completed: false },
-      { text: "Schedule visa interview", completed: false },
-    ]
-  }
-];
+import { Progress } from '@/components/ui/Progress';
 
 export default function Timeline() {
   const router = useRouter();
   const { user } = useAuth();
-  const [expandedStep, setExpandedStep] = useState<string | null>('tests');
-  const [steps, setSteps] = useState(APPLICATION_STEPS);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(true); 
+  const [retryCount, setRetryCount] = useState(0);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [expandedStep, setExpandedStep] = useState<string | null>(null);
+  const [debugInfo, setDebugInfo] = useState<string | null>(null);
+  
+  // Map to track completed tasks
+  const [completedMap, setCompletedMap] = useState<Record<string, boolean>>({});
+  const [updatingTask, setUpdatingTask] = useState<string | null>(null);
+
+  // Get user ID from AsyncStorage if not available from auth
+  useEffect(() => {
+    const getUserIdFromStorage = async () => {
+      try {
+        if (!user) {
+          // No authenticated user, try to get from AsyncStorage
+          const storedUserId = await AsyncStorage.getItem('currentUserId');
+          console.log('Got user ID from AsyncStorage:', storedUserId);
+          if (storedUserId) {
+            setUserId(storedUserId);
+          } else {
+            console.warn('No user ID found in AsyncStorage');
+            setDebugInfo('No user ID found. Please log in again.');
+            setIsLoading(false);
+          }
+        } else {
+          // User is authenticated, use their ID
+          setUserId(user.uid);
+        }
+      } catch (error) {
+        console.error('Error getting userId from AsyncStorage:', error);
+        setDebugInfo('Error retrieving user ID');
+        setIsLoading(false);
+      }
+    };
+    
+    getUserIdFromStorage();
+  }, [user]);
+
+  // Function to directly fetch profile from Firestore
+  const fetchProfileFromFirestore = useCallback(async (id: string) => {
+    try {
+      console.log('Directly fetching profile from Firestore for user:', id);
+      const userDoc = await getDoc(doc(db, 'users', id));
+      
+      if (userDoc.exists()) {
+        const data = userDoc.data() as UserProfile;
+        console.log('Profile data from Firestore:', JSON.stringify(data, null, 2));
+        console.log('Degree type from Firestore:', data.preferences?.degreeType);
+        return data;
+      }
+      
+      console.log('No document found in Firestore');
+      return null;
+    } catch (error) {
+      console.error('Error fetching from Firestore:', error);
+      return null;
+    }
+  }, []);
+
+  // Build the completedMap from profileCompletion data
+  useEffect(() => {
+    if (userProfile && userProfile.profileCompletion && userProfile.profileCompletion.APPLYING) {
+      const newCompletedMap: Record<string, boolean> = {};
+      
+      // Extract completion status from profileCompletion
+      Object.entries(userProfile.profileCompletion.APPLYING).forEach(([taskId, taskData]) => {
+        if (taskData && typeof taskData === 'object' && 'completed' in taskData) {
+          newCompletedMap[taskId] = !!taskData.completed;
+        }
+      });
+      
+      console.log('Built completed map:', newCompletedMap);
+      setCompletedMap(newCompletedMap);
+    }
+  }, [userProfile]);
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      if (!userId) {
+        console.log('No user ID available yet');
+        return;
+      }
+      
+      setIsLoading(true);
+      setDebugInfo(null);
+      
+      try {
+        console.log('Fetching profile for user ID:', userId);
+        
+        // Try direct Firestore access since we have the userId
+        const profile = await fetchProfileFromFirestore(userId);
+        
+        if (profile && profile.preferences) {
+          console.log('Degree type from preferences:', profile.preferences.degreeType);
+          setUserProfile(profile);
+          
+          // Initialize any missing profileCompletion data
+          if (!profile.profileCompletion) {
+            await updateDoc(doc(db, 'users', userId), {
+              profileCompletion: {
+                APPLYING: {},
+                ADMITTED: {},
+                STUDYING: {},
+                CPT: {}
+              }
+            });
+          }
+          
+          setIsLoading(false);
+        } else {
+          // If still no profile and retries remaining, retry after delay
+          if (retryCount < 3) {
+            console.log(`No profile found, retrying (${retryCount + 1}/3)...`);
+            setRetryCount(retryCount + 1);
+            setTimeout(() => fetchProfile(), 1000); // Retry after 1 second
+            return;
+          }
+          
+          // Create default profile after retries exhausted
+          console.log('Creating default profile after retries exhausted');
+          setUserProfile({
+            id: userId,
+            email: 'test@example.com',
+            name: 'Test User',
+            stage: 'APPLYING',
+            preferences: {
+              degreeType: 'MS' // Default to MS for consistency with useTimeline hook
+            }
+          });
+          setDebugInfo('Created default profile after failed retrieval');
+          setIsLoading(false);
+        }
+      } catch (error) {
+        console.error('Error fetching user profile:', error);
+        setDebugInfo('Error fetching profile data');
+        setIsLoading(false);
+      }
+    };
+    
+    if (userId) {
+      fetchProfile();
+    }
+  }, [userId, fetchProfileFromFirestore, retryCount]);
+
+  // Use the timeline hook to get tasks based on user profile
+  const tasks = useTimeline(userProfile);
+
+  // Calculate completed tasks
+  const completedCount = useMemo(() => {
+    return Object.values(completedMap).filter(Boolean).length;
+  }, [completedMap]);
+
+  // Calculate progress value
+  const progressValue = useMemo(() => {
+    if (!tasks || tasks.length === 0) return 0;
+    return completedCount / tasks.length;
+  }, [completedCount, tasks]);
+
+  // Handle task toggling and Firebase updates
+  const handleToggleTask = async (taskId: string) => {
+    if (!userId || !userProfile || updatingTask) return;
+    
+    // Set updating state
+    setUpdatingTask(taskId);
+    
+    try {
+      // First update local state
+      const newCompletedValue = !(completedMap[taskId] || false);
+      
+      // Update local state immediately for better UX
+      setCompletedMap(prev => ({
+        ...prev,
+        [taskId]: newCompletedValue
+      }));
+      
+      // Get the task data from the timeline tasks
+      const taskData = tasks?.find(task => task.id === taskId);
+      
+      if (!taskData) {
+        console.error('Task not found in timeline:', taskId);
+        setUpdatingTask(null);
+        return;
+      }
+      
+      // Prepare the task data to update in Firestore
+      const taskUpdate = {
+        ...taskData,
+        completed: newCompletedValue
+      };
+      
+      // Update Firestore
+      await updateDoc(doc(db, 'users', userId), {
+        [`profileCompletion.APPLYING.${taskId}`]: taskUpdate
+      });
+      
+      console.log(`Task ${taskId} completion toggled to ${newCompletedValue}`);
+      
+      // Check if all tasks are now completed
+      const updatedCompletedMap = {
+        ...completedMap,
+        [taskId]: newCompletedValue
+      };
+      
+      // Check if all tasks are completed
+      const allTasksCompleted = tasks?.every(task => updatedCompletedMap[task.id] === true) || false;
+      
+      if (allTasksCompleted && userProfile.stage === 'APPLYING') {
+        Alert.alert(
+          "Congratulations! 🎉",
+          "You've completed all tasks in the Applying stage. Would you like to advance to the Admitted stage?",
+          [
+            {
+              text: "Not yet",
+              style: "cancel"
+            },
+            {
+              text: "Yes, proceed",
+              onPress: () => handleAdvanceStage()
+            }
+          ]
+        );
+      }
+    } catch (error) {
+      console.error('Error updating task completion:', error);
+      
+      // Revert local state on error
+      setCompletedMap(prev => ({
+        ...prev,
+        [taskId]: !(completedMap[taskId] || false)
+      }));
+      
+      Alert.alert(
+        "Error",
+        "Failed to update task. Please try again."
+      );
+    } finally {
+      setUpdatingTask(null);
+    }
+  };
+  
+  // Handle advancing to next stage
+  const handleAdvanceStage = async () => {
+    if (!userId) return;
+    
+    try {
+      await updateDoc(doc(db, 'users', userId), {
+        stage: 'ADMITTED'
+      });
+      
+      // Update local state
+      if (userProfile) {
+        setUserProfile({
+          ...userProfile,
+          stage: 'ADMITTED'
+        });
+      }
+      
+      Alert.alert(
+        "Stage Advanced",
+        "You've been moved to the Admitted stage. Let's update your profile to reflect this new phase!",
+        [
+          {
+            text: "OK",
+            onPress: () => router.push("/onboarding")
+          }
+        ]
+      );
+    } catch (error) {
+      console.error('Error advancing stage:', error);
+      Alert.alert(
+        "Error",
+        "Failed to advance to next stage. Please try again."
+      );
+    }
+  };
 
   const toggleStep = (stepId: string) => {
     setExpandedStep(expandedStep === stepId ? null : stepId);
   };
 
-  const toggleTask = (stepId: string, taskIndex: number) => {
-    setSteps(currentSteps => {
-      const newSteps = [...currentSteps];
-      const stepIndex = newSteps.findIndex(step => step.id === stepId);
-      if (stepIndex === -1) return currentSteps;
+  if (isLoading) {
+    return (
+      <View style={styles.outerContainer}>
+        <SafeAreaView style={styles.container}>
+          <View style={styles.header}>
+            <Text style={styles.headerTitle}>Timeline</Text>
+            <Text style={styles.headerSubtitle}>Track your application progress</Text>
+          </View>
+          <View style={[styles.content, { justifyContent: 'center', alignItems: 'center' }]}>
+            <Text variant="body1">Loading your application timeline...</Text>
+          </View>
+        </SafeAreaView>
+      </View>
+    );
+  }
 
-      // Create a new step object with the updated task
-      const step = { ...newSteps[stepIndex] };
-      const tasks = [...step.tasks];
-      tasks[taskIndex] = { ...tasks[taskIndex], completed: !tasks[taskIndex].completed };
-      
-      // Update the step's completed status
-      const allTasksCompleted = tasks.every(task => task.completed);
-      step.completed = allTasksCompleted;
-      step.inProgress = !allTasksCompleted && tasks.some(task => task.completed);
-      
-      // Update the tasks and the step
-      step.tasks = tasks;
-      newSteps[stepIndex] = step;
-      
-      return newSteps;
-    });
-  };
+  // Handle case with no tasks
+  if (!tasks || tasks.length === 0) {
+    return (
+      <View style={styles.outerContainer}>
+        <SafeAreaView style={styles.container}>
+          <View style={styles.header}>
+            <Text style={styles.headerTitle}>Timeline</Text>
+            <Text style={styles.headerSubtitle}>Track your application progress</Text>
+          </View>
+          <View style={[styles.content, { justifyContent: 'center', alignItems: 'center' }]}>
+            <Text variant="body1">No timeline tasks available for your profile.</Text>
+            {debugInfo && <Text variant="caption" style={{color: colors.error, marginTop: spacing.md}}>{debugInfo}</Text>}
+          </View>
+        </SafeAreaView>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.outerContainer}>
@@ -106,18 +339,27 @@ export default function Timeline() {
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Timeline</Text>
           <Text style={styles.headerSubtitle}>Track your application progress</Text>
+          
+          {/* Progress Bar */}
+          <View style={styles.progressContainer}>
+            <Progress.Bar 
+              progress={progressValue} 
+              showPercentage 
+              caption={`${completedCount} of ${tasks.length} tasks completed`}
+            />
+          </View>
         </View>
 
         <ScrollView style={styles.scrollView}>
           <View style={styles.content}>
-            {steps.map((step, index) => (
-              <View key={step.id} style={styles.stepContainer}>
+            {tasks.map((task, index) => (
+              <View key={task.id} style={styles.stepContainer}>
                 {/* Connection Line */}
                 {index > 0 && (
                   <View style={[
                     styles.connectionLine,
-                    step.completed && styles.completedLine,
-                    step.inProgress && styles.inProgressLine
+                    completedMap[task.id] && styles.completedLine,
+                    (!completedMap[task.id] && index > 0 && completedMap[tasks[index-1].id]) && styles.inProgressLine
                   ]} />
                 )}
                 
@@ -125,61 +367,76 @@ export default function Timeline() {
                 <TouchableOpacity
                   style={[
                     styles.stepCard,
-                    expandedStep === step.id && styles.expandedCard
+                    expandedStep === task.id && styles.expandedCard
                   ]}
-                  onPress={() => toggleStep(step.id)}
+                  onPress={() => toggleStep(task.id)}
                 >
                   <View style={styles.stepHeader}>
                     <View style={[
                       styles.stepIconContainer,
-                      step.completed && styles.completedIcon,
-                      step.inProgress && styles.inProgressIcon
+                      completedMap[task.id] && styles.completedIcon,
+                      (!completedMap[task.id] && index > 0 && completedMap[tasks[index-1].id]) && styles.inProgressIcon
                     ]}>
-                      {step.completed ? (
+                      {completedMap[task.id] ? (
                         <Ionicons name="checkmark" size={20} color={colors.white} />
                       ) : (
                         <View style={[
                           styles.stepDot,
-                          step.inProgress && styles.inProgressDot
+                          (!completedMap[task.id] && index > 0 && completedMap[tasks[index-1].id]) && styles.inProgressDot
                         ]} />
                       )}
                     </View>
                     <View style={styles.stepTitleContainer}>
-                      <Text variant="subtitle1" style={styles.stepTitle}>{step.title}</Text>
-                      <Text variant="body2" color="textSecondary">{step.description}</Text>
+                      <Text variant="subtitle1" style={styles.stepTitle}>{task.name}</Text>
+                      <Text variant="body2" style={styles.stepDescription}>{task.description}</Text>
                     </View>
                     <Ionicons
-                      name={expandedStep === step.id ? "chevron-up" : "chevron-down"}
+                      name={expandedStep === task.id ? "chevron-up" : "chevron-down"}
                       size={24}
                       color={colors.gray400}
                     />
                   </View>
 
                   {/* Expanded Content */}
-                  {expandedStep === step.id && (
+                  {expandedStep === task.id && (
                     <View style={styles.taskList}>
-                      {step.tasks.map((task, taskIndex) => (
-                        <View key={taskIndex} style={styles.taskItem}>
-                          <TouchableOpacity 
-                            style={styles.checkbox}
-                            onPress={() => toggleTask(step.id, taskIndex)}
-                          >
-                            {task.completed && (
-                              <Ionicons name="checkmark" size={16} color={colors.primary} />
-                            )}
-                          </TouchableOpacity>
-                          <Text
-                            variant="body2"
-                            color={task.completed ? "textSecondary" : "textPrimary"}
-                            style={[
-                              styles.taskText,
-                              task.completed && styles.completedTaskText
-                            ]}
-                          >
-                            {task.text}
-                          </Text>
+                      <View style={styles.taskItem}>
+                        <TouchableOpacity 
+                          style={styles.checkbox}
+                          onPress={() => handleToggleTask(task.id)}
+                          disabled={updatingTask !== null}
+                        >
+                          {completedMap[task.id] && (
+                            <Ionicons name="checkmark" size={16} color={colors.primary} />
+                          )}
+                        </TouchableOpacity>
+                        <Text
+                          variant="body1"
+                          style={[
+                            styles.taskText,
+                            completedMap[task.id] && styles.completedTaskText
+                          ]}
+                        >
+                          {`Complete ${task.name}`}
+                        </Text>
+                      </View>
+                      
+                      {/* Optional Resources Links */}
+                      {task.links && task.links.length > 0 && (
+                        <View style={styles.resourcesContainer}>
+                          <Text variant="subtitle2" style={styles.resourcesTitle}>Resources</Text>
+                          {task.links.map((link, linkIndex) => (
+                            <TouchableOpacity 
+                              key={linkIndex} 
+                              style={styles.resourceItem}
+                              onPress={() => {/* Handle link press */}}
+                            >
+                              <Ionicons name="link" size={16} color={colors.primary} />
+                              <Text variant="body1" style={styles.resourceText}>{link}</Text>
+                            </TouchableOpacity>
+                          ))}
                         </View>
-                      ))}
+                      )}
                     </View>
                   )}
                 </TouchableOpacity>
@@ -246,6 +503,10 @@ const styles = StyleSheet.create({
   headerSubtitle: {
     fontSize: 16,
     color: colors.gray500,
+    marginBottom: spacing.md,
+  },
+  progressContainer: {
+    marginTop: spacing.sm,
   },
   content: {
     padding: spacing.lg,
@@ -325,6 +586,9 @@ const styles = StyleSheet.create({
   stepTitle: {
     marginBottom: 2,
   },
+  stepDescription: {
+    color: colors.gray500,
+  },
   taskList: {
     marginTop: spacing.lg,
     paddingTop: spacing.lg,
@@ -351,6 +615,26 @@ const styles = StyleSheet.create({
   },
   completedTaskText: {
     textDecorationLine: 'line-through',
+    color: colors.gray400,
+  },
+  resourcesContainer: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.gray100,
+  },
+  resourcesTitle: {
+    marginBottom: spacing.sm,
+  },
+  resourceItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+  },
+  resourceText: {
+    color: colors.primary,
+    marginLeft: spacing.sm,
+    textDecorationLine: 'underline',
   },
   bottomNav: {
     flexDirection: 'row',

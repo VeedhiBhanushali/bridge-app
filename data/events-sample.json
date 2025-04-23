@@ -1,0 +1,82 @@
+[
+  {
+    "title": "Google Tech Talk",
+    "type": "Technical",
+    "date": "2023-08-15T14:00:00",
+    "location": "Engineering Building 189",
+    "description": "Join us for an exciting tech talk about Cloud Computing and Machine Learning. Google engineers will share insights into the latest technologies and career opportunities at Google.",
+    "tags": "tech,software,career,google",
+    "imageUrl": "https://example.com/images/google-tech-talk.jpg",
+    "externalLink": "https://example.com/events/google-tech-talk"
+  },
+  {
+    "title": "Student Mixer",
+    "type": "Social",
+    "date": "2023-08-20T18:00:00",
+    "location": "Student Union Ballroom",
+    "description": "Meet and connect with other students from your department! This networking event includes refreshments, games, and opportunities to make new friends.",
+    "tags": "networking,friends,social,mixer",
+    "imageUrl": "https://example.com/images/student-mixer.jpg",
+    "externalLink": "https://example.com/events/student-mixer"
+  },
+  {
+    "title": "Diwali Celebration",
+    "type": "Cultural",
+    "date": "2023-10-12T17:00:00",
+    "location": "Campus Quad",
+    "description": "Join us in celebrating Diwali, the festival of lights! Enjoy traditional food, music, dance performances, and participate in cultural activities.",
+    "tags": "culture,diwali,festival,india",
+    "imageUrl": "https://example.com/images/diwali-celebration.jpg",
+    "externalLink": "https://example.com/events/diwali-celebration"
+  },
+  {
+    "title": "Game Night",
+    "type": "Fun",
+    "date": "2023-09-05T19:00:00",
+    "location": "Recreation Center",
+    "description": "Take a break from studying and join us for a night of board games, video games, and fun competitions. Prizes will be awarded to winners!",
+    "tags": "games,entertainment,competition,prizes",
+    "imageUrl": "https://example.com/images/game-night.jpg",
+    "externalLink": "https://example.com/events/game-night"
+  },
+  {
+    "title": "Resume Workshop",
+    "type": "Technical",
+    "date": "2023-09-15T13:00:00",
+    "location": "Career Center",
+    "description": "Learn how to craft a perfect resume for tech companies. Career counselors and industry professionals will review your resume and provide personalized feedback.",
+    "tags": "career,resume,job-hunt,workshop",
+    "imageUrl": "https://example.com/images/resume-workshop.jpg",
+    "externalLink": "https://example.com/events/resume-workshop"
+  },
+  {
+    "title": "Beach Trip",
+    "type": "Fun",
+    "date": "2023-08-26T09:00:00",
+    "location": "Santa Cruz Beach",
+    "description": "Spend a day at the beautiful Santa Cruz Beach! Transportation provided from campus. Activities include swimming, volleyball, and a beach BBQ.",
+    "tags": "beach,trip,outdoors,santa-cruz",
+    "imageUrl": "https://example.com/images/beach-trip.jpg",
+    "externalLink": "https://example.com/events/beach-trip"
+  },
+  {
+    "title": "Hackathon 2023",
+    "type": "Technical",
+    "date": "2023-11-10T08:00:00",
+    "location": "Engineering Building",
+    "description": "48-hour hackathon where you can build innovative projects, learn new technologies, and compete for prizes. Sponsored by leading tech companies.",
+    "tags": "hackathon,coding,competition,tech",
+    "imageUrl": "https://example.com/images/hackathon.jpg",
+    "externalLink": "https://example.com/events/hackathon"
+  },
+  {
+    "title": "International Food Festival",
+    "type": "Cultural",
+    "date": "2023-09-22T12:00:00",
+    "location": "Student Union Plaza",
+    "description": "Taste foods from around the world! Student organizations will prepare and share traditional dishes from their home countries.",
+    "tags": "food,culture,international,festival",
+    "imageUrl": "https://example.com/images/food-festival.jpg",
+    "externalLink": "https://example.com/events/food-festival"
+  }
+] 
