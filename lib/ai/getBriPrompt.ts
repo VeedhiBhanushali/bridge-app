@@ -62,3 +62,4 @@ export const getBriPrompt = (userProfile: UserProfile | null): string => {
   // If all tasks are completed, return a celebratory message
   return "Congratulations on completing all your admitted student tasks! You're all set for your adventure in the US. Is there anything else I can help you prepare for your journey?";
 }; 
+ 

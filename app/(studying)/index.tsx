@@ -151,6 +151,12 @@ interface StyleProps {
   resourceIconBox: ViewStyle;
   resourceItemLabel: TextStyle;
   section: ViewStyle;
+  sectionHeader: ViewStyle;
+  viewAllButton: ViewStyle;
+  viewAllText: TextStyle;
+  eventsLoadingContainer: ViewStyle;
+  noEventsContainer: ViewStyle;
+  noEventsText: TextStyle;
   eventsCard: ViewStyle;
   eventItem: ViewStyle;
   eventItemWithBorder: ViewStyle;
@@ -210,17 +216,10 @@ interface StyleProps {
   highlightedElement: ViewStyle;
   tooltipActions: ViewStyle;
   tooltipCloseButton: ViewStyle;
-  eventsLoadingContainer: ViewStyle;
-  noEventsContainer: ViewStyle;
-  noEventsText: TextStyle;
-  eventPreview: ViewStyle;
-  eventPreviewTitle: TextStyle;
-  eventsCardHeader: ViewStyle;
-  eventsCardTitle: TextStyle;
-  viewAllButton: ViewStyle;
-  viewAllText: TextStyle;
   eventsGrid: ViewStyle;
+  eventPreview: ViewStyle;
   eventPreviewImage: ImageStyle;
+  eventPreviewTitle: TextStyle;
   eventTypeBadge: ViewStyle;
   eventTypeText: TextStyle;
   progressDateContainer: ViewStyle;
@@ -283,6 +282,7 @@ export default function StudyingHome() {
   const router = useRouter();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<typeof TABS[number]>('Personal');
+  const [activePage, setActivePage] = useState(0);
   const [showTutorial, setShowTutorial] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [tooltipAnim] = useState(new Animated.Value(0));
@@ -293,7 +293,8 @@ export default function StudyingHome() {
   // Move the useEvents hook here at the top level
   const { events: upcomingEvents, loading: eventsLoading } = useEvents({ 
     limit: 4, 
-    upcoming: true 
+    upcoming: true,
+    type: 'Technical'
   });
 
   // Check tutorial status
@@ -438,7 +439,9 @@ export default function StudyingHome() {
               />
             </View>
             <View style={styles.progressDateContainer}>
-              <Text style={styles.progressDate}>Apr 20</Text>
+              <Text style={styles.progressDate}>
+                {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              </Text>
               <Ionicons name="chevron-forward" size={16} color={colors.gray400} />
             </View>
           </TouchableOpacity>
@@ -448,14 +451,21 @@ export default function StudyingHome() {
             horizontal 
             pagingEnabled
             showsHorizontalScrollIndicator={false}
+            decelerationRate="fast"
+            snapToInterval={Dimensions.get('window').width - (spacing.lg * 2)}
+            snapToAlignment="start"
+            contentContainerStyle={{ paddingEnd: spacing.lg }}
             onScroll={(event) => {
               const contentOffset = event.nativeEvent.contentOffset.x;
-              const viewSize = event.nativeEvent.layoutMeasurement.width;
-              const newIndex = Math.round(contentOffset / viewSize);
-              setActiveTab(TABS[newIndex]);
+              const viewSize = Dimensions.get('window').width - (spacing.lg * 2);
+              const newIndex = Math.floor(contentOffset / viewSize);
+              if (newIndex >= 0 && newIndex < 2) {
+                setActivePage(newIndex);
+              }
             }}
             scrollEventThrottle={16}
           >
+            {/* First page - Discover + Events */}
             <View style={styles.cardContainer}>
               {/* Discover San Jose Card */}
               <TouchableOpacity 
@@ -498,23 +508,26 @@ export default function StudyingHome() {
               </View>
             </View>
 
-            {/* Roommates Card Container */}
+            {/* Second page - Roommates */}
             <View style={styles.cardContainer}>
-              <View style={[styles.card, styles.roommateCard]}>
+              <TouchableOpacity 
+                style={[styles.card, styles.roommateCard, { flex: 1 }]} 
+                onPress={() => Alert.alert('Roommates', 'Find roommates feature coming soon!')}
+              >
                 <Image 
                   source={require('@/assets/images/joe-west.jpeg')}
                   style={styles.roommateImage}
                 />
                 <View style={styles.roommateDarkOverlay} />
                 <Text style={styles.roommateLabel}>Roommates?</Text>
-              </View>
+              </TouchableOpacity>
             </View>
           </ScrollView>
 
           {/* Dots */}
           <View style={styles.dotsContainer}>
-            <View style={[styles.dot, activeTab === 'Personal' && styles.dotActive]} />
-            <View style={[styles.dot, activeTab === 'Career' && styles.dotActive]} />
+            <View style={[styles.dot, activePage === 0 && styles.dotActive]} />
+            <View style={[styles.dot, activePage === 1 && styles.dotActive]} />
           </View>
 
           {/* Bri's Message */}
@@ -551,118 +564,173 @@ export default function StudyingHome() {
     );
   };
 
-  const renderCareerTab = () => (
-    <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-      <View style={styles.content}>
-        {/* Career Resources */}
-        <View style={[styles.card, styles.resourcesCard]}>
-          <View style={styles.resourcesHeader}>
-            <Image 
-              source={require('@/assets/images/graduation-cap.png')}
-              style={styles.resourceIcon}
-            />
-            <Text style={styles.resourcesTitle}>Career Resources</Text>
-          </View>
-          <View style={styles.resourcesGrid}>
-            <TouchableOpacity 
-              style={styles.resourceItem}
-              onPress={() => router.push('/timeline')}
-            >
-              <View style={styles.resourceIconBox}>
-                <Ionicons name="time-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={styles.resourceItemLabel}>Timeline</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.resourceItem}
-              onPress={() => router.push('/events')}
-            >
-              <View style={styles.resourceIconBox}>
-                <Ionicons name="calendar-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={styles.resourceItemLabel}>Events</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.resourceItem}
-              onPress={() => router.push('/jobs')}
-            >
-              <View style={styles.resourceIconBox}>
-                <Ionicons name="briefcase-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={styles.resourceItemLabel}>Jobs</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.resourceItem}
-              onPress={() => router.push('/mentors')}
-            >
-              <View style={styles.resourceIconBox}>
-                <Ionicons name="people-outline" size={24} color={colors.primary} />
-              </View>
-              <Text style={styles.resourceItemLabel}>Mentors</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Upcoming Events */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Upcoming Events</Text>
-          <View style={[styles.card, styles.eventsCard]}>
-            <TouchableOpacity style={[styles.eventItem, styles.eventItemWithBorder]}>
+  const renderCareerTab = () => {
+    // Technical events are already filtered in the hook
+    const technicalEvents = upcomingEvents.slice(0, 3);
+    const hasEvents = technicalEvents.length > 0;
+    
+    // Debug log to see available events
+    console.log(`DEBUG: Technical events available: ${technicalEvents.length}`);
+    if (technicalEvents.length > 0) {
+      console.log(`First event: ${technicalEvents[0].title}`);
+    }
+    
+    return (
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        <View style={styles.content}>
+          {/* Career Resources */}
+          <View style={[styles.card, styles.resourcesCard]}>
+            <View style={styles.resourcesHeader}>
               <Image 
-                source={require('@/assets/images/google.jpeg')}
-                style={styles.eventIcon}
+                source={require('@/assets/images/graduation-cap.png')}
+                style={styles.resourceIcon}
               />
-              <View style={styles.eventDetails}>
-                <Text style={styles.eventTitle}>Google Tech Talk</Text>
-                <Text style={styles.eventTime}>Apr 22 • 4:00 PM</Text>
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.eventItem}>
-              <Image 
-                source={require('@/assets/images/meta.jpeg')}
-                style={styles.eventIcon}
-              />
-              <View style={styles.eventDetails}>
-                <Text style={styles.eventTitle}>Meta Recruitment</Text>
-                <Text style={styles.eventTime}>Apr 24 • 1:00 PM</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* What's Happening */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>What's Happening</Text>
-          <TouchableOpacity style={[styles.card, styles.postCard]}>
-            <View style={styles.postHeader}>
-              <Image 
-                source={require('@/assets/images/bri-avatar.png')}
-                style={styles.postAvatar}
-              />
-              <View style={styles.postHeaderText}>
-                <Text style={styles.postAuthor}>Sarah Johnson</Text>
-                <Text style={styles.postTitle}>Internship Experience at Google</Text>
-                <Text style={styles.postPreview}>Here are some tips for anyone applyi...</Text>
-              </View>
+              <Text style={styles.resourcesTitle}>Career Resources</Text>
             </View>
-            <View style={styles.postActions}>
-              <View style={styles.postAction}>
-                <Ionicons name="thumbs-up" size={20} color={colors.primary} />
-                <Text style={styles.postActionText}>32</Text>
-              </View>
-              <View style={styles.postAction}>
-                <Ionicons name="chatbubble-outline" size={20} color={colors.gray500} />
-                <Text style={styles.postActionText}>8</Text>
-              </View>
-              <TouchableOpacity style={styles.commentButton}>
-                <Text style={styles.commentButtonText}>Comment</Text>
+            <View style={styles.resourcesGrid}>
+              <TouchableOpacity 
+                style={styles.resourceItem}
+                onPress={() => router.push('/timeline')}
+              >
+                <View style={styles.resourceIconBox}>
+                  <Ionicons name="time-outline" size={24} color={colors.primary} />
+                </View>
+                <Text style={styles.resourceItemLabel}>Timeline</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.resourceItem}
+                onPress={() => router.push('/events')}
+              >
+                <View style={styles.resourceIconBox}>
+                  <Ionicons name="calendar-outline" size={24} color={colors.primary} />
+                </View>
+                <Text style={styles.resourceItemLabel}>Events</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.resourceItem}
+                onPress={() => router.push('/jobs')}
+              >
+                <View style={styles.resourceIconBox}>
+                  <Ionicons name="briefcase-outline" size={24} color={colors.primary} />
+                </View>
+                <Text style={styles.resourceItemLabel}>Jobs</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.resourceItem}
+                onPress={() => router.push('/mentors')}
+              >
+                <View style={styles.resourceIconBox}>
+                  <Ionicons name="people-outline" size={24} color={colors.primary} />
+                </View>
+                <Text style={styles.resourceItemLabel}>Mentors</Text>
               </TouchableOpacity>
             </View>
-          </TouchableOpacity>
+          </View>
+
+          {/* Upcoming Events */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Upcoming Events</Text>
+              <TouchableOpacity 
+                style={styles.viewAllButton}
+                onPress={() => router.push('/(studying)/events')}
+              >
+                <Text style={styles.viewAllText}>View All</Text>
+                <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+              </TouchableOpacity>
+            </View>
+            
+            {eventsLoading ? (
+              <View style={styles.eventsLoadingContainer}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={styles.noEventsText}>Loading events...</Text>
+              </View>
+            ) : !hasEvents ? (
+              <View style={styles.noEventsContainer}>
+                <Ionicons name="calendar-outline" size={24} color={colors.gray400} />
+                <Text style={styles.noEventsText}>No technical events found</Text>
+              </View>
+            ) : (
+              <View style={[styles.card, styles.eventsCard]}>
+                {technicalEvents.map((event, index) => (
+                  <TouchableOpacity 
+                    key={event.id}
+                    style={[
+                      styles.eventItem, 
+                      index < technicalEvents.length - 1 && styles.eventItemWithBorder
+                    ]}
+                    onPress={() => {
+                      router.push({
+                        pathname: '/(studying)/events',
+                        params: { eventId: event.id }
+                      });
+                    }}
+                  >
+                    <Image 
+                      source={
+                        event.title.toLowerCase().includes('game') 
+                          ? require('@/assets/images/events/event-game-dev-workshop.jpg')
+                          : event.title.toLowerCase().includes('comput') || event.title.toLowerCase().includes('ai')
+                            ? require('@/assets/images/events/event-exploring-responsible-computing-careers.jpg')
+                            : event.title.toLowerCase().includes('case') || event.title.toLowerCase().includes('workshop')
+                              ? require('@/assets/images/events/event-case-competition-workshop.jpg')
+                              : require('@/assets/images/events/event-banquet.jpg')
+                      }
+                      style={styles.eventIcon}
+                    />
+                    <View style={styles.eventDetails}>
+                      <Text style={styles.eventTitle}>{event.title}</Text>
+                      <Text style={styles.eventTime}>
+                        {new Date(event.date.toDate()).toLocaleDateString('en-US', { 
+                          month: 'short', 
+                          day: 'numeric' 
+                        })} • {new Date(event.date.toDate()).toLocaleTimeString('en-US', { 
+                          hour: 'numeric', 
+                          minute: '2-digit',
+                          hour12: true 
+                        })}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+
+          {/* What's Happening */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>What's Happening</Text>
+            <TouchableOpacity style={[styles.card, styles.postCard]}>
+              <View style={styles.postHeader}>
+                <Image 
+                  source={require('@/assets/images/bri-avatar.png')}
+                  style={styles.postAvatar}
+                />
+                <View style={styles.postHeaderText}>
+                  <Text style={styles.postAuthor}>Sarah Johnson</Text>
+                  <Text style={styles.postTitle}>Internship Experience at Google</Text>
+                  <Text style={styles.postPreview}>Here are some tips for anyone applyi...</Text>
+                </View>
+              </View>
+              <View style={styles.postActions}>
+                <View style={styles.postAction}>
+                  <Ionicons name="thumbs-up" size={20} color={colors.primary} />
+                  <Text style={styles.postActionText}>32</Text>
+                </View>
+                <View style={styles.postAction}>
+                  <Ionicons name="chatbubble-outline" size={20} color={colors.gray500} />
+                  <Text style={styles.postActionText}>8</Text>
+                </View>
+                <TouchableOpacity style={styles.commentButton}>
+                  <Text style={styles.commentButtonText}>Comment</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
-    </ScrollView>
-  );
+      </ScrollView>
+    );
+  };
 
   const renderTutorial = () => {
     if (!showTutorial) return null;
@@ -828,11 +896,14 @@ const styles = StyleSheet.create<StyleProps>({
     width: '100%',
   },
   progressDate: {
-    position: 'absolute',
-    top: spacing.lg,
-    right: spacing.lg,
     fontSize: 15,
     color: colors.gray500,
+  },
+  progressDateContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: spacing.xs,
   },
   cardContainer: {
     flexDirection: 'row',
@@ -1022,6 +1093,12 @@ const styles = StyleSheet.create<StyleProps>({
   section: {
     marginBottom: spacing.lg,
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
   eventsCard: {
     flex: 0.7,
     height: 220,
@@ -1030,77 +1107,6 @@ const styles = StyleSheet.create<StyleProps>({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.gray200,
-  },
-  eventsCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  eventsCardTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: colors.gray900,
-  },
-  viewAllButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  viewAllText: {
-    fontSize: 14,
-    color: colors.primary,
-    fontWeight: '500',
-  },
-  eventsGrid: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  eventPreview: {
-    width: '48%',
-    marginBottom: spacing.sm,
-    position: 'relative',
-  },
-  eventPreviewImage: {
-    width: '100%',
-    aspectRatio: 1.5,
-    borderRadius: 8,
-  },
-  eventPreviewTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.gray900,
-    marginTop: spacing.xs,
-  },
-  eventTypeBadge: {
-    position: 'absolute',
-    top: spacing.xs,
-    right: spacing.xs,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  eventTypeText: {
-    fontSize: 10,
-    color: colors.white,
-    fontWeight: '500',
-  },
-  eventsLoadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  noEventsContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  noEventsText: {
-    fontSize: 14,
-    color: colors.gray400,
-    marginTop: spacing.sm,
   },
   eventItem: {
     flexDirection: 'row',
@@ -1214,7 +1220,7 @@ const styles = StyleSheet.create<StyleProps>({
     width: 24,
   },
   roommateCard: {
-    flex: 0.7,
+    flex: 1,
     height: 140,
     backgroundColor: colors.white,
     borderRadius: 16,
@@ -1443,10 +1449,73 @@ const styles = StyleSheet.create<StyleProps>({
     backgroundColor: colors.primary,
     width: 24,
   },
-  progressDateContainer: {
+  viewAllButton: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  viewAllText: {
+    fontSize: 14,
+    color: colors.primary,
+    marginRight: spacing.xs,
+  },
+  eventsLoadingContainer: {
+    height: 150,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.gray200,
+  },
+  noEventsContainer: {
+    height: 150,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.gray200,
+  },
+  noEventsText: {
+    fontSize: 14,
+    color: colors.gray400,
+    marginTop: spacing.sm,
+  },
+  eventsGrid: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
+  },
+  eventPreview: {
+    width: '48%',
+    marginBottom: spacing.sm,
+    position: 'relative',
+  },
+  eventPreviewImage: {
+    width: '100%',
+    aspectRatio: 1.5,
+    borderRadius: 8,
+  },
+  eventPreviewTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginTop: spacing.xs,
+  },
+  eventTypeBadge: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  eventTypeText: {
+    fontSize: 10,
+    color: colors.white,
+    fontWeight: '500',
   },
 }); 
  

@@ -332,3 +332,4 @@ async function uploadEvents(): Promise<void> {
 
 // Run the upload function
 uploadEvents(); 
+uploadEvents(); uploadEvents(); 

@@ -92,3 +92,4 @@ For more detailed information, see the README in the `scripts/` directory.
 ## Need Help?
 
 If you encounter any issues or need assistance, please contact the development team. 
+ 

@@ -1,26 +1,29 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
 import { 
   getFirestore, 
   collection, 
   addDoc, 
+  query, 
+  where, 
   getDocs, 
-  doc, 
   updateDoc, 
-  arrayUnion, 
+  doc, 
+  setDoc, 
+  getDoc,
+  arrayUnion,
   arrayRemove,
   serverTimestamp,
-  query,
   orderBy,
   Timestamp,
-  getDoc,
-  setDoc,
-  where,
   deleteDoc,
   limit,
   documentId
 } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getFunctions } from 'firebase/functions';
 import { 
   UserProfile, 
   StudentStage, 
@@ -33,22 +36,31 @@ import { TimelineEvent } from '../types/timeline';
 import { Mentor, MentorRequest, MentorMatch } from '../types/mentor';
 import { DiscoveryItem, DiscoverySection, DiscoveryPreferences } from '../types/discovery';
 
-// Your web app's Firebase configuration
+// Your Firebase configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyC02jvmEnBuJzpsKPUAJdkWHV5tnDDwhgY",
+  apiKey: "AIzaSyDEZTtjZDDc-lHYi3YfPMvzj2c952KkMIM",
   authDomain: "bridge-app-d3a59.firebaseapp.com",
   projectId: "bridge-app-d3a59",
-  storageBucket: "bridge-app-d3a59.firebasestorage.app",
-  messagingSenderId: "37327431767",
-  appId: "1:37327431767:web:5c2574e9ce0e92a2741b12",
-  measurementId: "G-JL81CG0HXP"
+  storageBucket: "bridge-app-d3a59.appspot.com",
+  messagingSenderId: "347358879700",
+  appId: "1:347358879700:web:3f27183a19b8bc4d5a5e5c",
+  measurementId: "G-F6Z24RQQ40"
 };
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const storage = getStorage(app);
+
+// Initialize Firestore
+export const db = getFirestore(app);
+
+// Initialize Firebase Auth
+export const auth = getAuth(app);
+
+// Initialize storage
+export const storage = getStorage(app);
+
+// Initialize functions 
+export const functions = getFunctions(app);
 
 // Collection references
 const usersRef = collection(db, 'users');
@@ -746,4 +758,4 @@ export const getUserFavoriteDiscoveryItems = async (userId: string): Promise<Dis
   }
 };
 
-export { auth, db, storage }; 
+export default app; 

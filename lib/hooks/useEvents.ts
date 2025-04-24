@@ -1,113 +1,110 @@
-import { useState, useEffect, useCallback } from 'react';
-import { collection, query, orderBy, getDocs, Timestamp, where, limit } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { useState, useEffect } from 'react';
+import { db } from '../firebase';
+import { collection, query, getDocs, orderBy, where, limit as limitQuery, Timestamp, QuerySnapshot, DocumentData } from 'firebase/firestore';
 
-// Event interface
+export type EventType = 'Technical' | 'Social' | 'Cultural' | 'Fun' | 'All';
+
 export interface Event {
   id: string;
   title: string;
-  date: Timestamp;
-  type: 'Technical' | 'Social' | 'Cultural' | 'Fun';
   description: string;
-  imageUrl: string;
+  date: Timestamp;
   location: string;
-  externalLink?: string;
-  tags?: string[];
+  type: EventType;
+  host: string;
+  image?: string;
 }
 
-interface UseEventsOptions {
+interface UseEventsProps {
   limit?: number;
-  type?: Event['type'] | 'All';
   upcoming?: boolean;
+  type?: EventType | '';
 }
 
 /**
  * Custom hook to fetch events from Firestore
  */
-export function useEvents(options: UseEventsOptions = {}) {
+export function useEvents({ limit = 50, upcoming = false, type = '' as EventType | '' }: UseEventsProps = {}) {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    
-    try {
-      const eventsRef = collection(db, 'events');
-      let eventsQuery = query(eventsRef, orderBy('date', 'asc'));
-      
-      // Add type filter if specified
-      if (options.type && options.type !== 'All') {
-        eventsQuery = query(eventsQuery, where('type', '==', options.type));
-      }
-      
-      // Filter to only upcoming events
-      if (options.upcoming) {
-        const now = Timestamp.now();
-        eventsQuery = query(eventsQuery, where('date', '>=', now));
-      }
-      
-      // Add limit if specified
-      if (options.limit) {
-        eventsQuery = query(eventsQuery, limit(options.limit));
-      }
-      
-      const querySnapshot = await getDocs(eventsQuery);
-      
-      const fetchedEvents: Event[] = [];
-      querySnapshot.forEach((doc) => {
-        fetchedEvents.push({ 
-          id: doc.id, 
-          ...doc.data() 
-        } as Event);
-      });
-      
-      setEvents(fetchedEvents);
-    } catch (err) {
-      console.error('Error fetching events:', err);
-      setError(err instanceof Error ? err : new Error('Failed to fetch events'));
-    } finally {
-      setLoading(false);
-    }
-  }, [options.limit, options.type, options.upcoming]);
-
   useEffect(() => {
+    const fetchEvents = async () => {
+      try {
+        setLoading(true);
+        
+        // Create a base query without the type filter
+        const eventsRef = collection(db, 'events');
+        let eventsQuery;
+        
+        if (upcoming) {
+          // Only filter by date in the Firestore query without additional filters
+          // This avoids the indexing issue
+          eventsQuery = query(
+            eventsRef,
+            orderBy('date', 'asc')
+          );
+        } else {
+          eventsQuery = query(eventsRef, orderBy('date', 'asc'));
+        }
+        
+        const snapshot = await getDocs(eventsQuery);
+        
+        let fetchedEvents = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        })) as Event[];
+        
+        // Filter by date in JavaScript if upcoming is true
+        if (upcoming) {
+          const now = new Date();
+          fetchedEvents = fetchedEvents.filter(event => 
+            event.date && event.date.toDate() >= now
+          );
+        }
+        
+        // Filter by type in JavaScript if a type was specified and not 'All'
+        if (type && type !== 'All') {
+          fetchedEvents = fetchedEvents.filter(event => 
+            event.type && event.type.toLowerCase() === type.toLowerCase()
+          );
+        }
+        
+        // Limit events after filtering
+        fetchedEvents = fetchedEvents.slice(0, limit);
+        
+        setEvents(fetchedEvents);
+      } catch (err) {
+        console.error('Error fetching events:', err);
+        setError(err instanceof Error ? err : new Error(String(err)));
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchEvents();
-  }, [fetchEvents]);
+  }, [limit, upcoming, type]);
 
-  const refresh = useCallback(() => {
-    return fetchEvents();
-  }, [fetchEvents]);
-
-  return {
-    events,
-    loading,
-    error,
-    refresh
-  };
+  return { events, loading, error };
 }
 
-/**
- * Format event date for display
- */
-export function formatEventDate(timestamp: Timestamp) {
-  const date = timestamp.toDate();
-  return date.toLocaleDateString('en-US', { 
-    weekday: 'short', 
-    month: 'short', 
-    day: 'numeric' 
+// Helper functions for formatting
+export function formatEventDate(date: Timestamp): string {
+  const eventDate = date.toDate();
+  return eventDate.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric'
   });
 }
 
-/**
- * Format event time for display
- */
-export function formatEventTime(timestamp: Timestamp) {
-  const date = timestamp.toDate();
-  return date.toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
+export function formatEventTime(date: Timestamp): string {
+  const eventDate = date.toDate();
+  return eventDate.toLocaleTimeString('en-US', {
+    hour: 'numeric',
     minute: '2-digit',
-    hour12: true 
+    hour12: true
   });
 } 

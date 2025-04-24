@@ -74,3 +74,4 @@ This tool allows you to upload events to the Bridge app's Firestore database usi
 ## Need Help?
 
 If you encounter any issues or need assistance, please contact the development team. 
+ 

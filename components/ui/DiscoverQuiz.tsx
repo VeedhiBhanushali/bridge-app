@@ -35,6 +35,8 @@ interface DiscoveryPreferences {
   essentials: string[];
   nearCampus: boolean;
   priority: string;
+  location: string;
+  quality: string;
   [key: string]: string[] | string | boolean | null;
 }
 
@@ -42,10 +44,12 @@ export interface DiscoveryQuizResult {
   discovery: {
     dietary: string[];
     grocery: string[];
-    budget: string;
+    restaurant: string[];
+    budget: string | string[];
+    location: string | string[];
+    quality: string | string[];
     essentials: string[];
-    nearCampus: boolean;
-    priority: string;
+    favoriteCategories?: string[];
   };
 }
 
@@ -63,14 +67,16 @@ const DiscoverQuiz: React.FC<DiscoverQuizProps> = ({ userId, onComplete, visible
     budget: '',
     essentials: [],
     nearCampus: true,
-    priority: ''
+    priority: '',
+    location: '',
+    quality: ''
   });
 
   // Define quiz steps
   const steps: QuizStep[] = [
     {
-      question: 'What kind of groceries do you usually buy?',
-      subtext: 'This helps us recommend stores with the items you care about.',
+      question: 'What kind of groceries and restaurants do you prefer?',
+      subtext: 'This helps us recommend places with the cuisine you enjoy.',
       type: 'multiselect',
       field: 'grocery',
       options: [
@@ -78,8 +84,8 @@ const DiscoverQuiz: React.FC<DiscoverQuizProps> = ({ userId, onComplete, visible
         { label: 'Asian (Chinese, Korean, Japanese)', value: 'asian' },
         { label: 'Mexican', value: 'mexican' },
         { label: 'American', value: 'american' },
-        { label: 'Organic / Vegan', value: 'organic' },
-        { label: 'Budget / Thrift stores', value: 'budget' }
+        { label: 'Middle Eastern', value: 'middle-eastern' },
+        { label: 'Italian', value: 'italian' }
       ]
     },
     {
@@ -95,14 +101,38 @@ const DiscoverQuiz: React.FC<DiscoverQuizProps> = ({ userId, onComplete, visible
       ]
     },
     {
-      question: 'What\'s your preferred price range for essentials & food?',
+      question: 'What\'s your preferred price range?',
       subtext: 'So we can find places that fit your budget.',
       type: 'select',
       field: 'budget',
       options: [
-        { label: '💸 Budget (thrift, student-friendly)', value: 'Budget' },
-        { label: '💵 Mid-range (mix of affordable + good quality)', value: 'Medium' },
-        { label: '💎 Premium (organic, brand-focused)', value: 'Premium' }
+        { label: '💸 Budget (thrift, student-friendly)', value: 'budget' },
+        { label: '💵 Mid-range (mix of affordable + good quality)', value: 'mid-range' },
+        { label: '💎 Premium (organic, brand-focused)', value: 'premium' }
+      ]
+    },
+    {
+      question: 'How important is location to you?',
+      subtext: 'We\'ll prioritize places based on your preference.',
+      type: 'select',
+      field: 'location',
+      options: [
+        { label: '🏫 On campus only', value: 'on campus' },
+        { label: '🚶 Near campus (walking distance)', value: 'near campus' },
+        { label: '🚌 Willing to take transit (up to 3 miles)', value: 'transit distance' },
+        { label: '🚗 Have a car (anywhere in the area)', value: 'car distance' }
+      ]
+    },
+    {
+      question: 'What quality level are you looking for?',
+      subtext: 'This helps us customize your results.',
+      type: 'select',
+      field: 'quality',
+      options: [
+        { label: '⭐⭐⭐⭐⭐ Highly rated only (4.5+ stars)', value: 'highly rated' },
+        { label: '⭐⭐⭐⭐ Good quality (4.0+ stars)', value: 'good quality' },
+        { label: '👍 Student-recommended (any rating)', value: 'student-recommended' },
+        { label: '💲 Affordable over quality', value: 'affordable' }
       ]
     },
     {
@@ -115,28 +145,6 @@ const DiscoverQuiz: React.FC<DiscoverQuizProps> = ({ userId, onComplete, visible
         { label: 'Bank account', value: 'banking' },
         { label: 'Thrift shopping (clothes, furniture)', value: 'thrift' },
         { label: 'Home essentials (kitchen, bedding, etc.)', value: 'home' }
-      ]
-    },
-    {
-      question: 'Would you like Discover to prioritize places near campus?',
-      subtext: 'We\'ll highlight locations within walking distance.',
-      type: 'boolean',
-      field: 'nearCampus',
-      options: [
-        { label: 'Yes', value: true },
-        { label: 'No', value: false }
-      ]
-    },
-    {
-      question: 'What\'s more important to you when discovering a place?',
-      subtext: 'This helps us customize your results.',
-      type: 'select',
-      field: 'priority',
-      options: [
-        { label: '👍 Student-reviewed', value: 'student-reviewed' },
-        { label: '🌟 Highly rated (4.5+)', value: 'highly-rated' },
-        { label: '💰 Affordable', value: 'affordable' },
-        { label: '📍 Close to me', value: 'nearby' }
       ]
     }
   ];
@@ -181,32 +189,81 @@ const DiscoverQuiz: React.FC<DiscoverQuizProps> = ({ userId, onComplete, visible
       const discoveryPreferences: DiscoveryQuizResult = {
         discovery: {
           dietary: preferences.dietary === 'none' || !preferences.dietary ? [] : [preferences.dietary],
-          grocery: preferences.grocery,
-          budget: preferences.budget || 'Medium',
-          essentials: preferences.essentials,
-          nearCampus: !!preferences.nearCampus,
-          priority: preferences.priority || 'highly-rated'
+          grocery: preferences.grocery || [],
+          restaurant: preferences.grocery || [], // Use the same preferences for restaurants for now
+          budget: preferences.budget || 'budget', // Default to budget-friendly
+          location: preferences.location ? [preferences.location] : ['near campus'],
+          quality: preferences.quality ? [preferences.quality] : ['highly rated'],
+          essentials: preferences.essentials || [],
+          favoriteCategories: determineDefaultCategories(preferences)
         }
       };
       
       // Save to Firebase if it's a real user (not a guest)
       if (userId && userId !== 'guest') {
+        console.log('Saving preferences to Firebase for user:', userId);
         try {
           await updateUserProfile(userId, { 
             preferences: {
               discovery: discoveryPreferences.discovery
             }
           });
+          console.log('Successfully saved preferences to Firebase');
         } catch (error) {
           console.error('Error saving discovery preferences to Firebase:', error);
+          // Continue with local preferences even if Firebase update fails
         }
+      } else {
+        console.log('Guest user - not saving preferences to Firebase');
       }
       
       // Notify parent component
       onComplete(discoveryPreferences);
     } catch (error) {
       console.error('Error saving discovery preferences:', error);
+      
+      // Attempt to complete with minimal preferences in case of error
+      const fallbackPreferences: DiscoveryQuizResult = {
+        discovery: {
+          dietary: [],
+          grocery: [],
+          restaurant: [],
+          budget: 'budget',
+          location: ['near campus'],
+          quality: ['highly rated'],
+          essentials: [],
+          favoriteCategories: ['grocery', 'restaurant', 'essentials']
+        }
+      };
+      onComplete(fallbackPreferences);
     }
+  };
+
+  // Helper function to determine default favorite categories based on preferences
+  const determineDefaultCategories = (prefs: DiscoveryPreferences): string[] => {
+    const categories: string[] = [];
+    
+    // Add grocery if they selected food preferences
+    if (prefs.grocery && prefs.grocery.length > 0) {
+      categories.push('grocery', 'restaurant');
+    }
+    
+    // Add essentials if they selected any essential services
+    if (prefs.essentials && prefs.essentials.length > 0) {
+      categories.push('essentials');
+      
+      // Add specific categories based on essentials selected
+      if (prefs.essentials.includes('sim')) categories.push('sim-cards');
+      if (prefs.essentials.includes('banking')) categories.push('bank');
+      if (prefs.essentials.includes('home')) categories.push('housing');
+    }
+    
+    // Ensure we have at least some default categories
+    if (categories.length === 0) {
+      categories.push('grocery', 'restaurant', 'essentials');
+    }
+    
+    return categories;
   };
 
   const renderCurrentStep = () => {
@@ -406,3 +463,4 @@ const styles = StyleSheet.create({
 });
 
 export default DiscoverQuiz; 
+ 

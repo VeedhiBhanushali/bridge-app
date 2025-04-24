@@ -31,6 +31,9 @@ export interface UserPreferences {
     grocery?: string[];  // Indian, Mexican, Asian, etc.
     restaurant?: string[]; // Budget, Fast-food, Fine-dining, etc.
     housing?: string[];  // On-campus, Shared, Studio, etc.
+    budget?: string | string[]; // Budget preferences: Low, Medium, High
+    location?: string | string[]; // Location preferences: On Campus, Near Campus, etc.
+    quality?: string | string[]; // Quality preferences: High rated, etc.
     favoriteCategories?: string[]; // Categories the user frequently visits
     favorites?: string[]; // IDs of favorite items
   };

@@ -118,3 +118,4 @@ Planned improvements to the Events feature:
 4. Event search capability
 5. Past events archive
 6. Event recommendations based on user interests 
+ 

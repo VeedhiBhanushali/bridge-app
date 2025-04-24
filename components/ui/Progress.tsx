@@ -1,49 +1,19 @@
 import React from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { ProgressBarProps } from '../../types';
 
 export const Progress = {
-  Bar: ({ 
-    progress, 
-    color, 
-    style, 
-    unfilledColor, 
-    borderColor, 
-    width, 
-    height, 
-    showPercentage, 
-    caption 
-  }: ProgressBarProps & { 
-    showPercentage?: boolean; 
-    caption?: string; 
-  }) => {
+  Bar: ({ progress, color, style, unfilledColor, borderColor, width, height }: ProgressBarProps) => {
     return (
-      <View style={styles.progressWrapper}>
-        <View style={[styles.container, { width, height }, style]}>
-          <View style={[styles.progress, { width: `${progress * 100}%`, backgroundColor: color }]} />
-          <View style={[styles.unfilled, { backgroundColor: unfilledColor, borderColor }]} />
-        </View>
-        
-        {showPercentage && (
-          <Text style={styles.percentage}>
-            {Math.round(progress * 100)}%
-          </Text>
-        )}
-        
-        {caption && (
-          <Text style={styles.caption}>
-            {caption}
-          </Text>
-        )}
+      <View style={[styles.container, { width, height }, style]}>
+        <View style={[styles.progress, { width: `${progress * 100}%`, backgroundColor: color }]} />
+        <View style={[styles.unfilled, { backgroundColor: unfilledColor, borderColor }]} />
       </View>
     );
   }
 };
 
 const styles = StyleSheet.create({
-  progressWrapper: {
-    marginVertical: 8,
-  },
   container: {
     overflow: 'hidden',
     borderRadius: 4,
@@ -62,15 +32,4 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderWidth: 1,
   },
-  percentage: {
-    marginTop: 4,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
-  },
-  caption: {
-    marginTop: 2,
-    fontSize: 12,
-    color: '#666',
-  }
 }); 

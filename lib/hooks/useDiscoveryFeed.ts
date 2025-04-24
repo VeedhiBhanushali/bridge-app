@@ -87,26 +87,222 @@ export function useDiscoveryFeed(
     return score;
   };
 
-  // Sort and boost relevant items based on user preferences
+  // Update the personalizeItems function to handle all cuisine types and price preferences
   const personalizeItems = (sections: DiscoverySection[]): DiscoverySection[] => {
-    if (!userProfile || !userTags.length) return sections;
+    if (!userProfile) {
+      console.log('DEBUG - Personalization skipped: No user profile');
+      return sections;
+    }
+    
+    // Get user preferred tags once to avoid recalculating for each section
+    const preferredTags = getUserPreferredTags(userProfile);
+    console.log('DEBUG - Personalization preferredTags:', preferredTags);
+
+    // Check if we have specific filtering criteria
+    // 1. Cuisine preferences
+    const wantsIndian = preferredTags.includes('indian');
+    const wantsMexican = preferredTags.includes('mexican');
+    const wantsAsian = preferredTags.includes('asian');
+    const wantsItalian = preferredTags.includes('italian');
+    const wantsMiddleEastern = preferredTags.includes('middle-eastern');
+    
+    // 2. Dietary preferences
+    const wantsVegetarian = preferredTags.includes('vegetarian');
+    const wantsVegan = preferredTags.includes('vegan');
+    const wantsHalal = preferredTags.includes('halal');
+    
+    // 3. Budget preferences
+    const wantsBudget = preferredTags.includes('budget');
+    const wantsPremium = preferredTags.includes('premium');
+    const wantsMidRange = preferredTags.includes('mid-range');
+    
+    // 4. Location and quality preferences
+    const wantsNearCampus = preferredTags.includes('campus') || preferredTags.includes('near-campus');
+    const wantsHighlyRated = preferredTags.includes('high-rated');
+    
+    // Log all the criteria for debugging
+    console.log('DEBUG - Filtering criteria:', {
+      cuisine: {
+        indian: wantsIndian,
+        mexican: wantsMexican,
+        asian: wantsAsian,
+        italian: wantsItalian,
+        middleEastern: wantsMiddleEastern
+      },
+      dietary: {
+        vegetarian: wantsVegetarian,
+        vegan: wantsVegan,
+        halal: wantsHalal
+      },
+      budget: {
+        budget: wantsBudget,
+        midRange: wantsMidRange,
+        premium: wantsPremium
+      },
+      location: { nearCampus: wantsNearCampus },
+      quality: { highlyRated: wantsHighlyRated }
+    });
+    
+    // Track items that match all criteria across all sections
+    let totalItemsMatchingAllCriteria = 0;
     
     return sections.map(section => {
       // Enhanced deep copy
       const sectionCopy = { ...section, items: [...section.items] };
       
-      // Calculate relevancy scores for each item
-      sectionCopy.items = sectionCopy.items.map(item => ({
-        ...item,
-        relevancyScore: getRelevancyScore(item)
-      }));
+      // If there are no preferred tags or sections is empty, just return the section as is
+      if (!preferredTags.length || !sectionCopy.items.length) {
+        console.log(`DEBUG - Section ${section.id}: No personalization applied (no prefs or empty section)`);
+        return sectionCopy;
+      }
+
+      console.log(`DEBUG - Processing section ${section.id} with ${section.items.length} items`);
+      let sectionItemsMatchingAllCriteria = 0;
+
+      // Filter and score items based on matching criteria
+      sectionCopy.items = sectionCopy.items.map(item => {
+        const itemTags = item.tags?.map(t => t.toLowerCase()) || [];
+        
+        // Calculate how many tags match the user's preferences
+        const matchingTags = itemTags.filter(tag => 
+          preferredTags.includes(tag.toLowerCase())
+        );
+        
+        // Advanced scoring based on specific criteria
+        let score = matchingTags.length;
+        
+        // Calculate specific criterion matches for cuisine
+        const isIndian = itemTags.some(tag => tag === 'indian' || tag === 'south-asian');
+        const isMexican = itemTags.some(tag => tag === 'mexican' || tag === 'latin');
+        const isAsian = itemTags.some(tag => tag === 'asian' || tag === 'chinese' || tag === 'japanese' || tag === 'korean' || tag === 'thai');
+        const isItalian = itemTags.some(tag => tag === 'italian' || tag === 'pizza' || tag === 'pasta');
+        const isMiddleEastern = itemTags.some(tag => tag === 'middle-eastern' || tag === 'mediterranean' || tag === 'halal');
+        
+        // Calculate dietary matches
+        const isVegetarian = itemTags.some(tag => tag === 'vegetarian' || tag === 'vegan-options');
+        const isVegan = itemTags.some(tag => tag === 'vegan');
+        const isHalal = itemTags.some(tag => tag === 'halal');
+        
+        // Calculate budget matches
+        const isBudget = itemTags.some(tag => tag === 'budget' || tag === 'student-friendly' || tag === 'affordable');
+        const isMidRange = itemTags.some(tag => tag === 'mid-range' || tag === 'moderate');
+        const isPremium = itemTags.some(tag => tag === 'premium' || tag === 'high-end' || tag === 'organic');
+        
+        // Parse distance to determine if near campus
+        const isNearCampus = item.distance === 'On Campus' || 
+                            (item.distance && 
+                              (item.distance.toLowerCase().includes('campus') || 
+                               (parseFloat(item.distance) <= 1.0 && item.distance.includes('mi')))) ||
+                            itemTags.some(tag => tag === 'campus' || tag === 'near-campus');
+        
+        // Check if highly rated
+        const isHighlyRated = item.rating && item.rating >= 4.5;
+        
+        // Boost score for each matching cuisine type
+        if (isIndian && wantsIndian) score += 3;
+        if (isMexican && wantsMexican) score += 3;
+        if (isAsian && wantsAsian) score += 3;
+        if (isItalian && wantsItalian) score += 3;
+        if (isMiddleEastern && wantsMiddleEastern) score += 3;
+        
+        // Boost score for dietary preferences
+        if (isVegetarian && wantsVegetarian) score += 3;
+        if (isVegan && wantsVegan) score += 3;
+        if (isHalal && wantsHalal) score += 3;
+        
+        // Boost score for matching budget preferences
+        if (isBudget && wantsBudget) score += 2;
+        if (isMidRange && wantsMidRange) score += 2;
+        if (isPremium && wantsPremium) score += 2;
+        
+        // Boost score for location and quality
+        if (isNearCampus && wantsNearCampus) score += 2;
+        if (isHighlyRated && wantsHighlyRated) score += 2;
+        
+        // Calculate if the item matches all requested criteria
+        const matchesAllCriteria = 
+          // Cuisine criteria - match any cuisine the user wants
+          ((wantsIndian && isIndian) || (wantsMexican && isMexican) || 
+           (wantsAsian && isAsian) || (wantsItalian && isItalian) || 
+           (wantsMiddleEastern && isMiddleEastern) || 
+           (!wantsIndian && !wantsMexican && !wantsAsian && !wantsItalian && !wantsMiddleEastern)) &&
+          
+          // Dietary criteria
+          (!wantsVegetarian || isVegetarian) &&
+          (!wantsVegan || isVegan) &&
+          (!wantsHalal || isHalal) &&
+          
+          // Budget criteria - match the specific budget preference
+          ((wantsBudget && isBudget) || (wantsMidRange && isMidRange) || 
+           (wantsPremium && isPremium) || (!wantsBudget && !wantsMidRange && !wantsPremium)) &&
+          
+          // Location and quality
+          (!wantsNearCampus || isNearCampus) &&
+          (!wantsHighlyRated || isHighlyRated);
+        
+        // Special flag for matching ALL the exact criteria the user selected
+        const matchesAllSelectedCriteria = 
+          ((!wantsIndian || isIndian) && (!wantsMexican || isMexican) && 
+          (!wantsAsian || isAsian) && (!wantsItalian || isItalian) && 
+          (!wantsMiddleEastern || isMiddleEastern)) &&
+          (!wantsVegetarian || isVegetarian) &&
+          (!wantsVegan || isVegan) &&
+          (!wantsHalal || isHalal) &&
+          ((!wantsBudget || isBudget) && (!wantsMidRange || isMidRange) && 
+          (!wantsPremium || isPremium)) &&
+          (!wantsNearCampus || isNearCampus) &&
+          (!wantsHighlyRated || isHighlyRated);
+        
+        // Boost score significantly if the item matches all selected criteria
+        if (matchesAllSelectedCriteria) {
+          score += 10;
+        }
+        
+        // Boost score if this is a favorite category
+        const isFavoriteCategory = userProfile.preferences?.discovery?.favoriteCategories?.includes(item.type);
+        if (isFavoriteCategory) score += 2;
+        
+        // Boost score if it's a favorite item
+        const isFavorite = userProfile.preferences?.discovery?.favorites?.includes(item.id);
+        if (isFavorite) score += 3;
+        
+        // Debug this item's scoring if it matches criteria
+        if (matchesAllCriteria) {
+          sectionItemsMatchingAllCriteria++;
+          console.log(`DEBUG - Item matching criteria: ${item.name}, Score: ${score}, Tags: ${itemTags.join(', ')}`);
+        }
+        
+        // Enhanced for debugging
+        return {
+          ...item,
+          relevancyScore: score,
+          matchesAllCriteria: matchesAllCriteria,
+          matchesAllSelectedCriteria: matchesAllSelectedCriteria,
+          _debug: { 
+            cuisine: { isIndian, isMexican, isAsian, isItalian, isMiddleEastern },
+            dietary: { isVegetarian, isVegan, isHalal },
+            budget: { isBudget, isMidRange, isPremium },
+            location: { isNearCampus },
+            quality: { isHighlyRated },
+            matchingTagsCount: matchingTags.length 
+          }
+        };
+      });
       
-      // Sort items - first by relevancy score, then by rating
+      // First sort by matching all selected criteria, then all criteria, then by relevancy score
       sectionCopy.items.sort((a, b) => {
+        // Put items matching all selected criteria first
+        if ((a as any).matchesAllSelectedCriteria && !(b as any).matchesAllSelectedCriteria) return -1;
+        if (!(a as any).matchesAllSelectedCriteria && (b as any).matchesAllSelectedCriteria) return 1;
+        
+        // Then put items matching all required criteria
+        if ((a as any).matchesAllCriteria && !(b as any).matchesAllCriteria) return -1;
+        if (!(a as any).matchesAllCriteria && (b as any).matchesAllCriteria) return 1;
+        
+        // Then sort by relevancy score
         const aScore = (a as any).relevancyScore || 0;
         const bScore = (b as any).relevancyScore || 0;
         
-        // If relevancy scores differ, sort by that
         if (bScore !== aScore) {
           return bScore - aScore;
         }
@@ -114,6 +310,15 @@ export function useDiscoveryFeed(
         // Otherwise sort by rating
         return (b.rating || 0) - (a.rating || 0);
       });
+      
+      console.log(`DEBUG - Section ${section.id}: Found ${sectionItemsMatchingAllCriteria} items matching criteria`);
+      totalItemsMatchingAllCriteria += sectionItemsMatchingAllCriteria;
+      
+      // Debug top items after sorting
+      if (sectionCopy.items.length > 0) {
+        const topItem = sectionCopy.items[0];
+        console.log(`DEBUG - Top item for ${section.id}: ${topItem.name}, Score: ${(topItem as any).relevancyScore}, Rating: ${topItem.rating}`);
+      }
       
       return sectionCopy;
     });
@@ -128,21 +333,29 @@ export function useDiscoveryFeed(
       // Get user's favorite categories if exists
       let categoriesToFetch = categories;
       
+      // Debug user profile and preferences
+      console.log('DEBUG - User profile in useDiscoveryFeed:', userProfile?.id);
+      console.log('DEBUG - User discovery prefs:', userProfile?.preferences?.discovery);
+      
       if (userProfile && !categories.length) {
         const favoriteCategories = userProfile.preferences?.discovery?.favoriteCategories;
         
         if (favoriteCategories && favoriteCategories.length > 0) {
           // Prioritize favorite categories but include some default ones if needed
           categoriesToFetch = favoriteCategories;
+          console.log('DEBUG - Using favorite categories:', categoriesToFetch);
         } else {
           // If no favorite categories, use default ones
           categoriesToFetch = ['grocery', 'restaurant', 'essentials', 'housing', 'bank', 'transportation', 'sim-cards'];
+          console.log('DEBUG - Using default categories:', categoriesToFetch);
         }
       } else if (categories.length > 0) {
         // Use provided categories
+        console.log('DEBUG - Using provided categories:', categories);
       } else {
         // Ensure we have at least some default categories
         categoriesToFetch = ['grocery', 'restaurant', 'essentials', 'housing', 'bank', 'transportation', 'sim-cards'];
+        console.log('DEBUG - Using fallback default categories:', categoriesToFetch);
       }
       
       // Fetch sections from Firestore
@@ -233,7 +446,35 @@ export function useDiscoveryFeed(
         }));
       
       // Apply personalization
+      // Debug before personalization
+      console.log('DEBUG - Before personalization, sections count:', limitedSections.length);
+      if (limitedSections.length > 0 && limitedSections[0].items.length > 0) {
+        console.log('DEBUG - First section items count:', limitedSections[0].items.length);
+        console.log('DEBUG - First item example:', limitedSections[0].items[0].name);
+      }
+      
+      // Debug user preferred tags
+      const debugPreferredTags = userProfile ? getUserPreferredTags(userProfile) : [];
+      console.log('DEBUG - User preferred tags:', debugPreferredTags);
+      
       const personalizedSections = personalizeItems(limitedSections);
+      
+      // Debug after personalization
+      console.log('DEBUG - After personalization, sections count:', personalizedSections.length);
+      if (personalizedSections.length > 0 && personalizedSections[0].items.length > 0) {
+        console.log('DEBUG - First section items count:', personalizedSections[0].items.length);
+        console.log('DEBUG - First item example:', personalizedSections[0].items[0].name);
+        
+        // Check if any items have matchesAllCriteria flag set
+        const allCriteriaItems = personalizedSections.flatMap(s => 
+          s.items.filter(i => (i as any).matchesAllCriteria)
+        );
+        console.log('DEBUG - Items matching all criteria count:', allCriteriaItems.length);
+        if (allCriteriaItems.length > 0) {
+          console.log('DEBUG - All criteria match examples:', allCriteriaItems.map(i => i.name));
+        }
+      }
+      
       setSections(personalizedSections);
       
       // Fetch favorites if user is logged in
@@ -271,88 +512,169 @@ export function useDiscoveryFeed(
   };
 }
 
-function getUserPreferredTags(user: UserProfile): string[] {
+function getUserPreferredTags(user: UserProfile, debug: boolean = false): string[] {
+  if (!user || !user.preferences) {
+    return [];
+  }
+
   const tags: string[] = [];
   
-  if (!user.preferences) {
-    return tags;
-  }
+  // Helper function to add tag with debugging
+  const addTag = (tag: string, source: string) => {
+    if (!tag) return;
+    
+    const lowerTag = tag.toLowerCase().trim();
+    if (lowerTag && !tags.includes(lowerTag)) {
+      tags.push(lowerTag);
+      if (debug) console.log(`Added tag: ${lowerTag} (from ${source})`);
+    }
+  };
   
-  // Map user preferences to tags based on the quiz preferences → tags mapping
-  
-  // 1. Dietary preferences
+  // Process dietary preferences
   if (user.preferences.discovery?.dietary) {
-    // Direct mapping for vegetarian
-    if (user.preferences.discovery.dietary.some(diet => diet.toLowerCase().includes('vegetarian'))) {
-      tags.push('vegetarian');
-    }
-    
-    // Map other dietary preferences if they exist
-    user.preferences.discovery.dietary.forEach(diet => {
-      tags.push(diet.toLowerCase());
-    });
-  } else if ((user.preferences as any).dietary) {
-    // Legacy support for older user profile structure
-    const food = (user.preferences as any).dietary || "";
-    if (typeof food === 'string' && food.toLowerCase().includes("vegetarian")) {
-      tags.push("vegetarian");
+    const dietary = user.preferences.discovery.dietary;
+    if (Array.isArray(dietary)) {
+      dietary.forEach(diet => {
+        if (diet) addTag(diet, 'dietary');
+        
+        // Add related tags for certain dietary preferences
+        if (diet?.toLowerCase().includes('vegetarian')) {
+          addTag('vegetarian', 'dietary inferred');
+          addTag('vegan-options', 'dietary inferred');
+        }
+        if (diet?.toLowerCase().includes('vegan')) {
+          addTag('vegan', 'dietary inferred');
+        }
+        if (diet?.toLowerCase().includes('halal')) {
+          addTag('halal', 'dietary inferred');
+          addTag('middle-eastern', 'dietary inferred');
+        }
+      });
     }
   }
   
-  // 2. Grocery preferences
+  // Process grocery preferences
   if (user.preferences.discovery?.grocery) {
-    // Direct mapping for Indian
-    if (user.preferences.discovery.grocery.some(style => style.toLowerCase().includes('indian'))) {
-      tags.push('indian');
-    }
-    
-    // Map other grocery preferences
-    user.preferences.discovery.grocery.forEach(style => {
-      tags.push(style.toLowerCase());
-    });
-  } else if ((user.preferences as any).grocery) {
-    // Legacy support
-    const grocery = (user.preferences as any).grocery || "";
-    if (typeof grocery === 'string' && grocery.toLowerCase().includes("indian")) {
-      tags.push("indian");
+    const grocery = user.preferences.discovery.grocery;
+    if (Array.isArray(grocery)) {
+      grocery.forEach(item => {
+        if (item) addTag(item, 'grocery');
+        
+        // Add related tags for cuisine preferences
+        const lowerItem = item?.toLowerCase();
+        if (lowerItem?.includes('indian')) {
+          addTag('indian', 'grocery inferred');
+          addTag('south-asian', 'grocery inferred');
+        }
+        if (lowerItem?.includes('asian')) {
+          addTag('asian', 'grocery inferred');
+          addTag('chinese', 'grocery inferred');
+          addTag('japanese', 'grocery inferred');
+        }
+        if (lowerItem?.includes('mexican')) {
+          addTag('mexican', 'grocery inferred');
+          addTag('latin', 'grocery inferred');
+        }
+        if (lowerItem?.includes('italian')) {
+          addTag('italian', 'grocery inferred');
+          addTag('pasta', 'grocery inferred');
+        }
+        if (lowerItem?.includes('middle-eastern')) {
+          addTag('middle-eastern', 'grocery inferred');
+          addTag('mediterranean', 'grocery inferred');
+        }
+      });
     }
   }
   
-  // 3. Budget preferences
+  // Process restaurant preferences (same as grocery if not specified)
   if (user.preferences.discovery?.restaurant) {
-    // Check for budget-related preferences
-    if (user.preferences.discovery.restaurant.some(pref => 
-      ['budget', 'affordable', 'cheap', 'inexpensive'].includes(pref.toLowerCase())
-    )) {
-      tags.push('budget', 'student-friendly');
-    }
-  } else if ((user.preferences as any).budget) {
-    // Legacy support
-    const budget = (user.preferences as any).budget;
-    if (budget === "Low" || budget === "Medium") {
-      tags.push("budget", "student-friendly");
+    const restaurant = user.preferences.discovery.restaurant;
+    if (Array.isArray(restaurant)) {
+      restaurant.forEach(item => {
+        if (item) addTag(item, 'restaurant');
+      });
     }
   }
   
-  // 4. Cultural curiosity
-  if (user.preferences.discovery?.housing) {
-    // Map housing preferences that might indicate cultural curiosity
-    const culturalTerms = ['cultural', 'international', 'diverse'];
-    if (user.preferences.discovery.housing.some(pref => 
-      culturalTerms.some(term => pref.toLowerCase().includes(term))
-    )) {
-      tags.push('cultural', 'creative');
-    }
-  } else if ((user.preferences as any).cultural) {
-    // Legacy support
-    if ((user.preferences as any).cultural === "High") {
-      tags.push("cultural", "creative");
+  // Process budget preference
+  if (user.preferences.discovery?.budget) {
+    const budget = user.preferences.discovery.budget;
+    
+    // Handle string or array of strings
+    const processBudget = (budgetValue: string) => {
+      const lowerBudget = budgetValue.toLowerCase();
+      
+      if (['budget', 'affordable', 'cheap', 'inexpensive'].some(term => lowerBudget.includes(term))) {
+        addTag('budget', 'budget pref');
+        addTag('affordable', 'budget pref');
+        addTag('student-friendly', 'budget pref');
+      } else if (['mid-range', 'moderate', 'average'].some(term => lowerBudget.includes(term))) {
+        addTag('mid-range', 'budget pref');
+      } else if (['premium', 'high-end', 'expensive', 'luxury'].some(term => lowerBudget.includes(term))) {
+        addTag('premium', 'budget pref');
+        addTag('high-end', 'budget pref');
+      }
+    };
+    
+    if (typeof budget === 'string') {
+      processBudget(budget);
+    } else if (Array.isArray(budget)) {
+      budget.forEach(item => {
+        if (typeof item === 'string') processBudget(item);
+      });
     }
   }
   
-  return [...new Set(tags)]; // Remove duplicates
+  // Process location preference
+  if (user.preferences.discovery?.location) {
+    const location = user.preferences.discovery.location;
+    
+    // Handle string or array of strings
+    const processLocation = (locationValue: string) => {
+      const lowerLocation = locationValue.toLowerCase();
+      
+      if (['campus', 'near campus', 'on campus', 'walking distance'].some(term => lowerLocation.includes(term))) {
+        addTag('campus', 'location pref');
+        addTag('near-campus', 'location pref');
+      }
+    };
+    
+    if (typeof location === 'string') {
+      processLocation(location);
+    } else if (Array.isArray(location)) {
+      location.forEach(item => {
+        if (typeof item === 'string') processLocation(item);
+      });
+    }
+  }
+  
+  // Process quality preference
+  if (user.preferences.discovery?.quality) {
+    const quality = user.preferences.discovery.quality;
+    
+    // Handle string or array of strings
+    const processQuality = (qualityValue: string) => {
+      const lowerQuality = qualityValue.toLowerCase();
+      
+      if (['high', 'best', 'top', 'quality', 'highly rated', 'highly-rated', '4.5'].some(term => lowerQuality.includes(term))) {
+        addTag('high-rated', 'quality pref');
+      }
+    };
+    
+    if (typeof quality === 'string') {
+      processQuality(quality);
+    } else if (Array.isArray(quality)) {
+      quality.forEach(item => {
+        if (typeof item === 'string') processQuality(item);
+      });
+    }
+  }
+  
+  return [...new Set(tags)]; // Remove any duplicates
 }
 
 function capitalize(str: string): string {
   return str.charAt(0).toUpperCase() + str.slice(1).replace(/-/g, ' ');
 } 
+ 

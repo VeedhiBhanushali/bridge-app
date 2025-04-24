@@ -100,3 +100,4 @@ uploadDiscoveryData().then(() => {
   console.error('Error in upload process:', error);
   process.exit(1);
 }); 
+ 

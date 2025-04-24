@@ -13,7 +13,7 @@ import {
   Alert,
   Modal,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth';
 import { colors, spacing } from '@/lib/theme';
 import Text from '@/components/ui/Text';
@@ -63,6 +63,8 @@ const getFilterIcon = (filter: FilterType) => {
 
 export default function EventsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
+  const eventId = params.eventId as string;
   const { user } = useAuth();
   const [events, setEvents] = useState<Event[]>([]);
   const [filteredEvents, setFilteredEvents] = useState<Record<EventCategory, Event[]>>({
@@ -264,6 +266,17 @@ export default function EventsScreen() {
       </View>
     );
   };
+
+  // Open the selected event modal when eventId param is provided
+  useEffect(() => {
+    if (eventId && events.length > 0) {
+      const eventToShow = events.find(event => event.id === eventId);
+      if (eventToShow) {
+        setSelectedEvent(eventToShow);
+        setModalVisible(true);
+      }
+    }
+  }, [eventId, events]);
 
   return (
     <SafeAreaView style={styles.container}>

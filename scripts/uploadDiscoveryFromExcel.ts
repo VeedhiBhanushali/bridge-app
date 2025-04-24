@@ -6,6 +6,22 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { v4 as uuidv4 } from 'uuid';
 
+// Parse command line arguments
+function parseArgs(): { file?: string } {
+  const args: { file?: string } = {};
+  process.argv.forEach((arg, index) => {
+    if (arg === '--file' && process.argv[index + 1]) {
+      args.file = process.argv[index + 1];
+    }
+    if (arg.startsWith('--file=')) {
+      args.file = arg.split('=')[1];
+    }
+  });
+  return args;
+}
+
+const args = parseArgs();
+
 // Initialize Firebase Admin
 // Use the existing firebase-key.json file in the root directory
 try {
@@ -106,24 +122,39 @@ async function uploadImage(filePath: string, itemId: string, category: string): 
 
 async function uploadDiscoveryData(): Promise<void> {
   try {
-    // Check if the Excel file exists in multiple possible locations
-    const possiblePaths = [
-      path.join(process.cwd(), 'Bridge_Discovery_Upload_Template.xlsx'),
-      path.join(process.cwd(), 'data', 'discovery_template.xlsx'),
-      path.join(process.cwd(), 'data', 'Bridge_Discovery_Upload_Template.xlsx')
-    ];
-    
     let excelPath: string | undefined;
-    for (const potentialPath of possiblePaths) {
-      if (fs.existsSync(potentialPath)) {
-        excelPath = potentialPath;
-        break;
+    
+    // First check if a file was specified via command line
+    if (args.file) {
+      const specifiedPath = path.join(process.cwd(), args.file);
+      if (fs.existsSync(specifiedPath)) {
+        excelPath = specifiedPath;
+        console.log(`Using specified file: ${args.file}`);
+      } else {
+        console.error(`Specified file not found: ${args.file}`);
+      }
+    }
+    
+    // If no file specified or specified file not found, check default locations
+    if (!excelPath) {
+      // Check if the Excel file exists in multiple possible locations
+      const possiblePaths = [
+        path.join(process.cwd(), 'Bridge_Discover_Upload_Template.xlsx'),
+        path.join(process.cwd(), 'Bridge_Discovery_Upload_Template.xlsx'),
+        path.join(process.cwd(), 'data', 'discovery_template.xlsx'),
+        path.join(process.cwd(), 'data', 'Bridge_Discovery_Upload_Template.xlsx')
+      ];
+      
+      for (const potentialPath of possiblePaths) {
+        if (fs.existsSync(potentialPath)) {
+          excelPath = potentialPath;
+          break;
+        }
       }
     }
     
     if (!excelPath) {
-      console.error(`Discovery template file not found in any of the following locations:`);
-      possiblePaths.forEach(p => console.error(`- ${p}`));
+      console.error(`Discovery template file not found in any of the default locations.`);
       console.log('Please run npm run create-discovery-template to create the template file first.');
       process.exit(1);
     }
@@ -307,3 +338,4 @@ async function uploadDiscoveryData(): Promise<void> {
 
 // Run the upload function
 uploadDiscoveryData(); 
+ 

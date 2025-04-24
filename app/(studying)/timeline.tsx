@@ -39,13 +39,20 @@ export default function StudyingTimeline() {
             setUserId(storedUserId);
           } else {
             console.warn('No user ID found in AsyncStorage');
+            // If there's no user ID in storage, save the current user's ID to AsyncStorage
+            if (user?.uid) {
+              await AsyncStorage.setItem('currentUserId', user.uid);
+              console.log('Saved user ID to AsyncStorage:', user.uid);
+            }
           }
         } else {
-          // User is authenticated, use their ID
+          // User is authenticated, use their ID and save to AsyncStorage
           setUserId(user.uid);
+          await AsyncStorage.setItem('currentUserId', user.uid);
+          console.log('Updated user ID in AsyncStorage:', user.uid);
         }
       } catch (error) {
-        console.error('Error getting userId from AsyncStorage:', error);
+        console.error('Error handling userId from AsyncStorage:', error);
       }
     };
     
@@ -632,3 +639,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   }
 }); 
+ 

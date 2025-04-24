@@ -69,3 +69,4 @@ async function clearEvents() {
 clearEvents()
   .then(() => console.log('Operation complete'))
   .catch(err => console.error('Error in operation:', err)); 
+ 

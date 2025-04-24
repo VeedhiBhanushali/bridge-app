@@ -401,24 +401,24 @@ export default function Timeline() {
                   {expandedStep === task.id && (
                     <View style={styles.taskList}>
                       <View style={styles.taskItem}>
-                        <TouchableOpacity 
-                          style={styles.checkbox}
+                          <TouchableOpacity 
+                            style={styles.checkbox}
                           onPress={() => handleToggleTask(task.id)}
                           disabled={updatingTask !== null}
-                        >
+                          >
                           {completedMap[task.id] && (
-                            <Ionicons name="checkmark" size={16} color={colors.primary} />
-                          )}
-                        </TouchableOpacity>
-                        <Text
+                              <Ionicons name="checkmark" size={16} color={colors.primary} />
+                            )}
+                          </TouchableOpacity>
+                          <Text
                           variant="body1"
-                          style={[
-                            styles.taskText,
+                            style={[
+                              styles.taskText,
                             completedMap[task.id] && styles.completedTaskText
-                          ]}
-                        >
+                            ]}
+                          >
                           {`Complete ${task.name}`}
-                        </Text>
+                          </Text>
                       </View>
                       
                       {/* Optional Resources Links */}
