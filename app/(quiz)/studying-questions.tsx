@@ -12,6 +12,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -22,37 +23,54 @@ import Text from '@/components/ui/Text';
 import { colors, spacing } from '@/lib/theme';
 import * as Haptics from 'expo-haptics';
 
-const groceryPreferences = ['Indian', 'U.S.', 'Mix'];
-
 export default function StudyingQuestionsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
-    major: '',
-    openToSwitching: false,
-    knowsCPTOPT: false,
-    lookingForInternships: false,
-    inClubs: false,
-    clubNames: '',
-    groceryPreference: '',
-    wantsResumeHelp: false,
-    wantsFunTips: false,
+    careerDirection: 'Software Engineering',
+    lookingForEmployment: false,
+    employmentPreferences: {
+      internships: false,
+      fullTimeJobs: false,
+    },
+    wantsSkillBuilding: false,
+    skillPreferences: {
+      codingProjects: false,
+      resumeInterviews: false,
+      publicSpeaking: false,
+      researchSkills: false,
+      leadership: false,
+    },
+    wantsCampusInvolvement: false,
+    campusInvolvementPreferences: {
+      professionalClubs: false,
+      culturalClubs: false,
+      sportsAndFitness: false,
+      volunteerOpportunities: false,
+    },
+    wantsTipsAndEvents: false,
+    eventPreferences: {
+      freeFoodEvents: false,
+      networkingEvents: false,
+      workshopsEvents: false,
+      socialEvents: false,
+      careerFairs: false,
+    },
+    needsHousing: false,
+    housingPreferences: {
+      onCampus: false,
+      offCampus: false,
+      roommates: false,
+      shortTerm: false,
+      longTerm: false,
+    },
   });
 
   const handleSave = async () => {
     try {
       setIsLoading(true);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      
-      if (!formData.major || !formData.groceryPreference) {
-        Alert.alert(
-          "Missing Information",
-          "Please fill in your major and grocery preference before continuing.",
-          [{ text: "OK" }]
-        );
-        return;
-      }
 
       if (user?.uid) {
         await setDoc(doc(db, 'users', user.uid), {
@@ -99,6 +117,42 @@ export default function StudyingQuestionsScreen() {
     </TouchableOpacity>
   );
 
+  const CardItem = ({ title, description, icon }: {
+    title: string;
+    description: string;
+    icon: string;
+  }) => (
+    <View style={styles.card}>
+      <View style={styles.cardIconContainer}>
+        <Ionicons name={icon as any} size={22} color={colors.primary} />
+      </View>
+      <View style={styles.cardContent}>
+        <Text style={styles.cardTitle}>{title}</Text>
+        <Text style={styles.cardDescription}>{description}</Text>
+      </View>
+    </View>
+  );
+
+  const EventTypeOption = ({ label, checked, onToggle }: {
+    label: string;
+    checked: boolean;
+    onToggle: () => void;
+  }) => (
+    <TouchableOpacity 
+      style={styles.eventTypeOption}
+      onPress={onToggle}
+    >
+      <Ionicons 
+        name={checked ? "checkmark-circle" : "checkmark-circle-outline"} 
+        size={22} 
+        color={checked ? colors.primary : colors.gray400} 
+      />
+      <Text style={[styles.eventTypeLabel, checked && styles.eventTypeLabelSelected]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView 
@@ -113,8 +167,7 @@ export default function StudyingQuestionsScreen() {
             <Ionicons name="chevron-back" size={28} color={colors.gray900} />
           </TouchableOpacity>
           <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>Studying Questions</Text>
-            <Text style={styles.headerSubtitle}>Help us personalize your experience</Text>
+            <Text style={styles.headerTitle}>Let's design the next chapter of your journey</Text>
           </View>
         </View>
 
@@ -123,106 +176,426 @@ export default function StudyingQuestionsScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>What's your major?</Text>
-            <TextInput
-              style={styles.input}
-              value={formData.major}
-              onChangeText={(text) => setFormData({ ...formData, major: text })}
-              placeholder="Enter your major"
-              placeholderTextColor={colors.gray400}
-            />
-          </View>
+          <Image
+            source={require('@/assets/images/graduation-compass.png')}
+            style={styles.headerImage}
+            resizeMode="contain"
+          />
 
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Grocery preferences</Text>
-            <View style={styles.radioGroup}>
-              {groceryPreferences.map((pref) => (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Career Direction</Text>
+            <Text style={styles.sectionSubtitle}>Which field interests you most?</Text>
+            
+            <View style={styles.careerOptions}>
+              <TouchableOpacity 
+                style={[styles.careerOption, formData.careerDirection === 'Software Engineering' && styles.careerOptionSelected]}
+                onPress={() => setFormData({ ...formData, careerDirection: 'Software Engineering' })}
+              >
+                <Ionicons 
+                  name={formData.careerDirection === 'Software Engineering' ? "checkmark-circle" : "ellipse-outline"} 
+                  size={22} 
+                  color={formData.careerDirection === 'Software Engineering' ? colors.primary : colors.gray400} 
+                  style={styles.checkIcon}
+                />
+                <Text style={formData.careerDirection === 'Software Engineering' ? styles.careerTextSelected : styles.careerText}>
+                  Software Engineering
+                </Text>
+              </TouchableOpacity>
+              
                 <TouchableOpacity
-                  key={pref}
-                  style={[
-                    styles.radioButton,
-                    formData.groceryPreference === pref && styles.radioButtonSelected,
-                  ]}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setFormData({ ...formData, groceryPreference: pref });
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.radioButtonText,
-                      formData.groceryPreference === pref && styles.radioButtonTextSelected,
-                    ]}
-                  >
-                    {pref}
+                style={[styles.careerOption, formData.careerDirection === 'Data Science / AI' && styles.careerOptionSelected]}
+                onPress={() => setFormData({ ...formData, careerDirection: 'Data Science / AI' })}
+              >
+                <Ionicons 
+                  name={formData.careerDirection === 'Data Science / AI' ? "checkmark-circle" : "ellipse-outline"} 
+                  size={22} 
+                  color={formData.careerDirection === 'Data Science / AI' ? colors.primary : colors.gray400} 
+                  style={styles.checkIcon}
+                />
+                <Text style={formData.careerDirection === 'Data Science / AI' ? styles.careerTextSelected : styles.careerText}>
+                  Data Science / AI
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity 
+                style={[styles.careerOption, formData.careerDirection === 'Business / Finance' && styles.careerOptionSelected]}
+                onPress={() => setFormData({ ...formData, careerDirection: 'Business / Finance' })}
+              >
+                <Ionicons 
+                  name={formData.careerDirection === 'Business / Finance' ? "checkmark-circle" : "ellipse-outline"} 
+                  size={22} 
+                  color={formData.careerDirection === 'Business / Finance' ? colors.primary : colors.gray400} 
+                  style={styles.checkIcon}
+                />
+                <Text style={formData.careerDirection === 'Business / Finance' ? styles.careerTextSelected : styles.careerText}>
+                  Business / Finance
                   </Text>
                 </TouchableOpacity>
-              ))}
             </View>
           </View>
 
-          <View style={styles.formGroup}>
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Employment</Text>
+            <Text style={styles.sectionSubtitle}>Are you job hunting?</Text>
+            
             <SwitchOption
-              label="Open to switching majors?"
-              value={formData.openToSwitching}
-              onChange={(value) => setFormData({ ...formData, openToSwitching: value })}
-              icon="school-outline"
-            />
-
-            <SwitchOption
-              label="Familiar with CPT/OPT?"
-              value={formData.knowsCPTOPT}
-              onChange={(value) => setFormData({ ...formData, knowsCPTOPT: value })}
-              icon="document-text-outline"
-            />
-
-            <SwitchOption
-              label="Looking for internships?"
-              value={formData.lookingForInternships}
-              onChange={(value) => setFormData({ ...formData, lookingForInternships: value })}
+              label="Looking for opportunities"
+              value={formData.lookingForEmployment}
+              onChange={(value) => setFormData({ ...formData, lookingForEmployment: value })}
               icon="briefcase-outline"
             />
-
-            <SwitchOption
-              label="Want resume help from Bri?"
-              value={formData.wantsResumeHelp}
-              onChange={(value) => setFormData({ ...formData, wantsResumeHelp: value })}
-              icon="document-outline"
-            />
-
-            <SwitchOption
-              label="Want fun tips & events?"
-              value={formData.wantsFunTips}
-              onChange={(value) => setFormData({ ...formData, wantsFunTips: value })}
-              icon="star-outline"
-            />
-
-            <SwitchOption
-              label="Are you in any clubs?"
-              value={formData.inClubs}
-              onChange={(value) => setFormData({ ...formData, inClubs: value })}
-              icon="people-outline"
-            />
+            
+            {formData.lookingForEmployment && (
+              <View style={styles.eventPreferencesContainer}>
+                <Text style={styles.eventPreferencesTitle}>What are you looking for?</Text>
+                <Text style={styles.eventPreferencesSubtitle}>Select all that apply</Text>
+                
+                <EventTypeOption 
+                  label="Internships" 
+                  checked={formData.employmentPreferences.internships}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    employmentPreferences: {
+                      ...formData.employmentPreferences,
+                      internships: !formData.employmentPreferences.internships
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Full-time Jobs" 
+                  checked={formData.employmentPreferences.fullTimeJobs}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    employmentPreferences: {
+                      ...formData.employmentPreferences,
+                      fullTimeJobs: !formData.employmentPreferences.fullTimeJobs
+                    }
+                  })}
+                />
+                
+                {(formData.employmentPreferences.internships || formData.employmentPreferences.fullTimeJobs) && (
+                  <View style={styles.infoContainer}>
+                    <Ionicons name="information-circle" size={20} color={colors.primary} style={styles.infoIcon} />
+                    <Text style={styles.infoText}>
+                      We'll connect you with advisors and resources to help with your job or internship search.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
 
-          {formData.inClubs && (
-            <View style={styles.formGroup}>
-              <Text style={styles.label}>Which clubs?</Text>
-              <TextInput
-                style={[styles.input, styles.multilineInput]}
-                value={formData.clubNames}
-                onChangeText={(text) => setFormData({ ...formData, clubNames: text })}
-                placeholder="Enter club names"
-                placeholderTextColor={colors.gray400}
-                multiline
-                numberOfLines={3}
-                returnKeyType="done"
-                blurOnSubmit={true}
-                onSubmitEditing={() => Keyboard.dismiss()}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Skills</Text>
+            <Text style={styles.sectionSubtitle}>What do you want to improve?</Text>
+
+            <SwitchOption
+              label="Build new skills"
+              value={formData.wantsSkillBuilding}
+              onChange={(value) => setFormData({ ...formData, wantsSkillBuilding: value })}
+              icon="build-outline"
+            />
+            
+            {formData.wantsSkillBuilding && (
+              <View style={styles.eventPreferencesContainer}>
+                <Text style={styles.eventPreferencesTitle}>Skills to develop</Text>
+                <Text style={styles.eventPreferencesSubtitle}>Choose your interests</Text>
+                
+                <EventTypeOption 
+                  label="Coding Projects" 
+                  checked={formData.skillPreferences.codingProjects}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    skillPreferences: {
+                      ...formData.skillPreferences,
+                      codingProjects: !formData.skillPreferences.codingProjects
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Resume / Interviews" 
+                  checked={formData.skillPreferences.resumeInterviews}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    skillPreferences: {
+                      ...formData.skillPreferences,
+                      resumeInterviews: !formData.skillPreferences.resumeInterviews
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Public Speaking" 
+                  checked={formData.skillPreferences.publicSpeaking}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    skillPreferences: {
+                      ...formData.skillPreferences,
+                      publicSpeaking: !formData.skillPreferences.publicSpeaking
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Research Skills" 
+                  checked={formData.skillPreferences.researchSkills}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    skillPreferences: {
+                      ...formData.skillPreferences,
+                      researchSkills: !formData.skillPreferences.researchSkills
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Leadership" 
+                  checked={formData.skillPreferences.leadership}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    skillPreferences: {
+                      ...formData.skillPreferences,
+                      leadership: !formData.skillPreferences.leadership
+                    }
+                  })}
+                />
+              </View>
+            )}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Campus Life</Text>
+            <Text style={styles.sectionSubtitle}>Want to get involved?</Text>
+
+            <SwitchOption
+              label="Join campus activities"
+              value={formData.wantsCampusInvolvement}
+              onChange={(value) => setFormData({ ...formData, wantsCampusInvolvement: value })}
+              icon="people-outline"
+            />
+            
+            {formData.wantsCampusInvolvement && (
+              <View style={styles.eventPreferencesContainer}>
+                <Text style={styles.eventPreferencesTitle}>Activities</Text>
+                <Text style={styles.eventPreferencesSubtitle}>What would you like to join?</Text>
+                
+                <EventTypeOption 
+                  label="Professional Clubs" 
+                  checked={formData.campusInvolvementPreferences.professionalClubs}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    campusInvolvementPreferences: {
+                      ...formData.campusInvolvementPreferences,
+                      professionalClubs: !formData.campusInvolvementPreferences.professionalClubs
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Cultural Clubs" 
+                  checked={formData.campusInvolvementPreferences.culturalClubs}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    campusInvolvementPreferences: {
+                      ...formData.campusInvolvementPreferences,
+                      culturalClubs: !formData.campusInvolvementPreferences.culturalClubs
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Sports & Fitness Groups" 
+                  checked={formData.campusInvolvementPreferences.sportsAndFitness}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    campusInvolvementPreferences: {
+                      ...formData.campusInvolvementPreferences,
+                      sportsAndFitness: !formData.campusInvolvementPreferences.sportsAndFitness
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Volunteer Opportunities" 
+                  checked={formData.campusInvolvementPreferences.volunteerOpportunities}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    campusInvolvementPreferences: {
+                      ...formData.campusInvolvementPreferences,
+                      volunteerOpportunities: !formData.campusInvolvementPreferences.volunteerOpportunities
+                    }
+                  })}
+                />
+              </View>
+            )}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Housing</Text>
+            <Text style={styles.sectionSubtitle}>Need help finding a place?</Text>
+
+            <SwitchOption
+              label="Looking for housing"
+              value={formData.needsHousing}
+              onChange={(value) => setFormData({ ...formData, needsHousing: value })}
+              icon="home-outline"
+            />
+            
+            {formData.needsHousing && (
+              <View style={styles.eventPreferencesContainer}>
+                <Text style={styles.eventPreferencesTitle}>Housing options</Text>
+                <Text style={styles.eventPreferencesSubtitle}>What are you looking for?</Text>
+                
+                <EventTypeOption 
+                  label="On-campus housing" 
+                  checked={formData.housingPreferences.onCampus}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    housingPreferences: {
+                      ...formData.housingPreferences,
+                      onCampus: !formData.housingPreferences.onCampus
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Off-campus apartment" 
+                  checked={formData.housingPreferences.offCampus}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    housingPreferences: {
+                      ...formData.housingPreferences,
+                      offCampus: !formData.housingPreferences.offCampus
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Looking for roommates" 
+                  checked={formData.housingPreferences.roommates}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    housingPreferences: {
+                      ...formData.housingPreferences,
+                      roommates: !formData.housingPreferences.roommates
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Short-term housing" 
+                  checked={formData.housingPreferences.shortTerm}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    housingPreferences: {
+                      ...formData.housingPreferences,
+                      shortTerm: !formData.housingPreferences.shortTerm
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Long-term lease" 
+                  checked={formData.housingPreferences.longTerm}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    housingPreferences: {
+                      ...formData.housingPreferences,
+                      longTerm: !formData.housingPreferences.longTerm
+                    }
+                  })}
+                />
+
+                <View style={styles.infoContainer}>
+                  <Ionicons name="information-circle" size={20} color={colors.primary} style={styles.infoIcon} />
+                  <Text style={styles.infoText}>
+                    We'll provide resources on housing options and connect you with potential roommates.
+                  </Text>
+                </View>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Campus Updates</Text>
+            <Text style={styles.sectionSubtitle}>Want to stay informed?</Text>
+
+            <SwitchOption
+              label="Send me updates"
+              value={formData.wantsTipsAndEvents}
+              onChange={(value) => setFormData({ ...formData, wantsTipsAndEvents: value })}
+              icon="notifications-outline"
+            />
+            
+            {formData.wantsTipsAndEvents && (
+              <View style={styles.eventPreferencesContainer}>
+                <Text style={styles.eventPreferencesTitle}>Event types</Text>
+                <Text style={styles.eventPreferencesSubtitle}>What interests you?</Text>
+                
+                <EventTypeOption 
+                  label="Free Food Events" 
+                  checked={formData.eventPreferences.freeFoodEvents}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    eventPreferences: {
+                      ...formData.eventPreferences,
+                      freeFoodEvents: !formData.eventPreferences.freeFoodEvents
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Networking Events" 
+                  checked={formData.eventPreferences.networkingEvents}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    eventPreferences: {
+                      ...formData.eventPreferences,
+                      networkingEvents: !formData.eventPreferences.networkingEvents
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Workshops & Training" 
+                  checked={formData.eventPreferences.workshopsEvents}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    eventPreferences: {
+                      ...formData.eventPreferences,
+                      workshopsEvents: !formData.eventPreferences.workshopsEvents
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Social & Entertainment" 
+                  checked={formData.eventPreferences.socialEvents}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    eventPreferences: {
+                      ...formData.eventPreferences,
+                      socialEvents: !formData.eventPreferences.socialEvents
+                    }
+                  })}
+                />
+                
+                <EventTypeOption 
+                  label="Career Fairs" 
+                  checked={formData.eventPreferences.careerFairs}
+                  onToggle={() => setFormData({
+                    ...formData,
+                    eventPreferences: {
+                      ...formData.eventPreferences,
+                      careerFairs: !formData.eventPreferences.careerFairs
+                    }
+                  })}
               />
             </View>
           )}
+          </View>
 
           <TouchableOpacity 
             style={styles.submitButton} 
@@ -266,7 +639,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '600',
     color: colors.gray900,
     marginBottom: 2,
@@ -275,58 +648,92 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.gray500,
   },
+  headerImage: {
+    width: '100%',
+    height: 120,
+    marginBottom: spacing.lg,
+  },
   scrollView: {
     flex: 1,
     padding: spacing.lg,
   },
-  formGroup: {
+  section: {
     marginBottom: spacing.xl,
-  },
-  label: {
-    fontSize: 15,
-    fontWeight: '600',
-    marginBottom: spacing.sm,
-    color: colors.gray900,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.gray200,
-    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderRadius: 16,
     padding: spacing.md,
-    fontSize: 16,
-    backgroundColor: colors.gray50,
-    minHeight: 48,
+    borderWidth: 1,
+    borderColor: colors.gray100,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: spacing.xs,
     color: colors.gray900,
   },
-  multilineInput: {
-    minHeight: 80,
-    textAlignVertical: 'top',
+  sectionSubtitle: {
+    fontSize: 15,
+    color: colors.gray600,
+    marginBottom: spacing.md,
   },
-  radioGroup: {
+  careerOptions: {
+    marginBottom: spacing.sm,
+  },
+  careerOption: {
     flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  radioButton: {
-    flex: 1,
+    alignItems: 'center',
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 12,
+    marginBottom: spacing.xs,
     borderWidth: 1,
     borderColor: colors.gray200,
-    backgroundColor: colors.gray50,
-    alignItems: 'center',
+    borderRadius: 8,
+    backgroundColor: colors.white,
   },
-  radioButtonSelected: {
-    backgroundColor: colors.primary,
+  careerOptionSelected: {
     borderColor: colors.primary,
+    backgroundColor: 'rgba(59, 130, 246, 0.05)',
   },
-  radioButtonText: {
-    color: colors.gray900,
-    fontSize: 15,
+  checkIcon: {
+    marginRight: spacing.sm,
+  },
+  careerText: {
+    fontSize: 16,
+    color: colors.gray800,
+  },
+  careerTextSelected: {
+    fontSize: 16,
+    color: colors.primary,
     fontWeight: '500',
   },
-  radioButtonTextSelected: {
-    color: colors.white,
+  card: {
+    flexDirection: 'row',
+    padding: spacing.md,
+    backgroundColor: 'rgba(59, 130, 246, 0.05)',
+    borderRadius: 12,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+  },
+  cardIconContainer: {
+    marginRight: spacing.md,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  cardContent: {
+    flex: 1,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginBottom: 4,
+  },
+  cardDescription: {
+    fontSize: 14,
+    color: colors.gray600,
+    lineHeight: 20,
   },
   switchContainer: {
     flexDirection: 'row',
@@ -363,13 +770,56 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
   },
-}); 
- 
- 
- 
- 
- 
- 
- 
- 
- 
+  eventPreferencesContainer: {
+    marginTop: spacing.md,
+    backgroundColor: 'rgba(59, 130, 246, 0.05)',
+    borderRadius: 12,
+    padding: spacing.md,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+  },
+  eventPreferencesTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginBottom: 4,
+  },
+  eventPreferencesSubtitle: {
+    fontSize: 14,
+    color: colors.gray600,
+    marginBottom: spacing.sm,
+  },
+  eventTypeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+    marginVertical: 2,
+  },
+  eventTypeLabel: {
+    fontSize: 15,
+    color: colors.gray800,
+    marginLeft: spacing.xs,
+  },
+  eventTypeLabelSelected: {
+    color: colors.primary,
+    fontWeight: '500',
+  },
+  infoContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(59, 130, 246, 0.2)',
+  },
+  infoIcon: {
+    marginRight: spacing.xs,
+    marginTop: 2,
+  },
+  infoText: {
+    fontSize: 14,
+    color: colors.gray700,
+    flex: 1,
+    lineHeight: 20,
+  },
+});

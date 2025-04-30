@@ -9,6 +9,8 @@ import {
   Platform,
   Dimensions,
   Modal,
+  Image,
+  Switch,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -40,7 +42,7 @@ const countries = [
   'Other',
 ];
 
-const degreeTypes = ['UG', 'MS', 'PhD'];
+const degreeTypes = ['UG', 'MS'];
 
 const challenges = [
   { label: 'Finding the right university', icon: 'school-outline' },
@@ -61,6 +63,7 @@ export default function ApplyingQuestionsScreen() {
     moveDate: new Date(),
     selectedChallenges: [] as string[],
     checklistStyle: '',
+    facingChallenges: false,
   });
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showCountryPicker, setShowCountryPicker] = useState(false);
@@ -239,11 +242,24 @@ export default function ApplyingQuestionsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Tell us about{'\n'}your plans</Text>
-          <Text style={styles.subtitle}>Help us personalize your journey</Text>
+      <View style={styles.header}>
+        <TouchableOpacity 
+          style={styles.backButton}
+          onPress={() => router.back()}
+        >
+          <Ionicons name="chevron-back" size={28} color={colors.gray900} />
+        </TouchableOpacity>
+        <View style={styles.headerTextContainer}>
+          <Text style={styles.headerTitle}>Tell us about your plans</Text>
         </View>
+      </View>
+
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        <Image
+          source={require('@/assets/images/applying-quiz.png')}
+          style={styles.headerImage}
+          resizeMode="cover"
+        />
 
         <View style={styles.formGroup}>
           <Text style={styles.sectionTitle}>Where are you from?</Text>
@@ -279,10 +295,6 @@ export default function ApplyingQuestionsScreen() {
               </TouchableOpacity>
             ))}
           </View>
-        </View>
-
-        <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Major</Text>
           <View style={styles.inputContainer}>
             <Ionicons name="book-outline" size={24} color={colors.primary} style={styles.inputIcon} />
             <TextInput
@@ -329,68 +341,33 @@ export default function ApplyingQuestionsScreen() {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>What challenges are you facing?</Text>
-          <View style={styles.challengesGrid}>
-            {challenges.map(({ label, icon }) => (
-              <TouchableOpacity
-                key={label}
-                style={[
-                  styles.challengeCard,
-                  formData.selectedChallenges.includes(label) && styles.challengeCardSelected,
-                ]}
-                onPress={() => toggleChallenge(label)}
-              >
-                <Ionicons 
-                  name={icon as keyof typeof Ionicons.glyphMap}
-                  size={24} 
-                  color={formData.selectedChallenges.includes(label) ? colors.white : colors.primary}
-                  style={styles.challengeIcon}
-                />
-                <Text
-                  style={[
-                    styles.challengeText,
-                    formData.selectedChallenges.includes(label) && styles.challengeTextSelected,
-                  ]}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            ))}
+          <View style={styles.switchRow}>
+            <Text style={styles.sectionTitle}>Are you facing any particular challenges?</Text>
+            <Switch
+              value={formData.facingChallenges}
+              onValueChange={(value) => setFormData({ ...formData, facingChallenges: value })}
+            />
           </View>
-        </View>
-
-        <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Preferred checklist style</Text>
-          <View style={styles.optionsGrid}>
-            {[
-              { value: 'guided', label: 'Guided', icon: 'navigate-outline' },
-              { value: 'to-do', label: 'To-do List', icon: 'list-outline' }
-            ].map(({ value, label, icon }) => (
-              <TouchableOpacity
-                key={value}
-                style={[
-                  styles.optionCard,
-                  formData.checklistStyle === value && styles.optionCardSelected,
-                ]}
-                onPress={() => setFormData({ ...formData, checklistStyle: value })}
-              >
-                <Ionicons 
-                  name={icon as keyof typeof Ionicons.glyphMap}
-                  size={24} 
-                  color={formData.checklistStyle === value ? colors.white : colors.primary}
-                  style={styles.optionIcon}
-                />
-                <Text
-                  style={[
-                    styles.optionText,
-                    formData.checklistStyle === value && styles.optionTextSelected,
-                  ]}
+          {formData.facingChallenges && (
+            <View style={[styles.eventPreferencesContainer, { backgroundColor: 'rgba(59, 130, 246, 0.1)' }]}>
+              {challenges.map(({ label, icon }) => (
+                <TouchableOpacity
+                  key={label}
+                  style={styles.eventTypeOption}
+                  onPress={() => toggleChallenge(label)}
                 >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+                  <Ionicons 
+                    name={formData.selectedChallenges.includes(label) ? "checkmark-circle" : "checkmark-circle-outline"}
+                    size={22} 
+                    color={formData.selectedChallenges.includes(label) ? colors.primary : colors.gray400}
+                  />
+                  <Text style={[styles.eventTypeLabel, formData.selectedChallenges.includes(label) && styles.eventTypeLabelSelected]}>
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
         </View>
 
         <TouchableOpacity style={styles.submitButton} onPress={handleSave}>
@@ -405,31 +382,38 @@ export default function ApplyingQuestionsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.gray50,
+    backgroundColor: colors.white,
+  },
+  header: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.gray100,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  backButton: {
+    marginRight: spacing.sm,
+    padding: spacing.xs,
+    marginLeft: -spacing.xs,
+  },
+  headerTextContainer: {
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginBottom: 2,
+  },
+  headerImage: {
+    width: '100%',
+    height: 200,
+    marginBottom: spacing.lg,
   },
   scrollView: {
     flex: 1,
-  },
-  header: {
     padding: spacing.lg,
-    paddingTop: Platform.OS === 'ios' ? spacing.xxl : spacing.xxl + spacing.lg,
-    paddingBottom: spacing.xl,
-    backgroundColor: colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.gray100,
-  },
-  title: {
-    fontSize: 40,
-    fontWeight: '700',
-    color: colors.gray900,
-    marginBottom: spacing.sm,
-    includeFontPadding: false,
-    lineHeight: 48,
-  },
-  subtitle: {
-    fontSize: 18,
-    color: colors.gray600,
-    lineHeight: 24,
   },
   formGroup: {
     marginTop: spacing.xl,
@@ -450,8 +434,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: '45%',
     backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: spacing.lg,
+    borderRadius: 12,
+    padding: spacing.md,
     alignItems: 'center',
     ...shadows.sm,
   },
@@ -459,10 +443,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   optionIcon: {
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   optionText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     color: colors.gray900,
     textAlign: 'center',
@@ -476,6 +460,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: 16,
     padding: spacing.lg,
+    marginTop: spacing.md,
     ...shadows.sm,
   },
   inputIcon: {
@@ -509,38 +494,12 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     ...shadows.sm,
   },
-  challengesGrid: {
-    gap: spacing.md,
-  },
-  challengeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.white,
-    borderRadius: 16,
-    padding: spacing.lg,
-    ...shadows.sm,
-  },
-  challengeCardSelected: {
-    backgroundColor: colors.primary,
-  },
-  challengeIcon: {
-    marginRight: spacing.md,
-  },
-  challengeText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.gray900,
-    flex: 1,
-  },
-  challengeTextSelected: {
-    color: colors.white,
-  },
   submitButton: {
     flexDirection: 'row',
     backgroundColor: colors.primary,
     marginHorizontal: spacing.lg,
     marginVertical: spacing.xl,
-    padding: spacing.lg,
+    paddingVertical: spacing.md,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -627,5 +586,32 @@ const styles = StyleSheet.create({
   },
   pickerContainer: {
     paddingVertical: spacing.md,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  eventPreferencesContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+    padding: spacing.md,
+    backgroundColor: colors.gray100,
+    borderRadius: 12,
+  },
+  eventTypeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing.md,
+  },
+  eventTypeLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginLeft: spacing.md,
+  },
+  eventTypeLabelSelected: {
+    color: colors.gray900,
   },
 }); 

@@ -38,13 +38,13 @@ import { DiscoveryItem, DiscoverySection, DiscoveryPreferences } from '../types/
 
 // Your Firebase configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyDEZTtjZDDc-lHYi3YfPMvzj2c952KkMIM",
+  apiKey: "AIzaSyC02jvmEnBuJzpsKPUAJdkWHV5tnDDwhgY",
   authDomain: "bridge-app-d3a59.firebaseapp.com",
   projectId: "bridge-app-d3a59",
-  storageBucket: "bridge-app-d3a59.appspot.com",
-  messagingSenderId: "347358879700",
-  appId: "1:347358879700:web:3f27183a19b8bc4d5a5e5c",
-  measurementId: "G-F6Z24RQQ40"
+  storageBucket: "bridge-app-d3a59.firebasestorage.app",
+  messagingSenderId: "37327431767",
+  appId: "1:37327431767:web:5c2574e9ce0e92a2741b12",
+  measurementId: "G-JL81CG0HXP"
 };
 
 // Initialize Firebase

@@ -7,6 +7,7 @@ import {
   SafeAreaView,
   Switch,
   Platform,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +17,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { colors, spacing, shadows } from '@/lib/theme';
 import Text from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
+import Slider from '@react-native-community/slider';
 
 const housingOptions = [
   'On-campus dorm',
@@ -45,11 +47,17 @@ export default function AdmittedQuestionsScreen() {
     hasDietaryRestrictions: false,
     wantsOnCampusJob: false,
     wantsAcademicHelp: false,
-    monthlyBudget: '',
+    monthlyBudget: 0,
     needsScholarshipInfo: false,
     interestedInPartTimeWork: false,
+    selectedCommunities: [] as string[],
+    selectedHousing: [] as string[],
+    wantsBridgeBuddy: false,
+    interestedInClubs: false,
+    selectedClubInterests: [] as string[],
   });
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showAdditionalPreferences, setShowAdditionalPreferences] = useState(false);
 
   const handleSave = async () => {
     try {
@@ -92,13 +100,100 @@ export default function AdmittedQuestionsScreen() {
     </View>
   );
 
+  const OptionCard = ({ option, selected, onPress, icon }: {
+    option: string;
+    selected: boolean;
+    onPress: () => void;
+    icon: keyof typeof Ionicons.glyphMap;
+  }) => (
+    <TouchableOpacity
+      style={[
+        styles.optionCard,
+        selected && styles.optionCardSelected,
+      ]}
+      onPress={onPress}
+    >
+      <Ionicons 
+        name={icon} 
+        size={24} 
+        color={selected ? colors.white : colors.primary}
+        style={styles.optionIcon}
+      />
+      <Text
+        style={[
+          styles.optionText,
+          selected && styles.optionTextSelected,
+        ]}
+      >
+        {option}
+      </Text>
+    </TouchableOpacity>
+  );
+
+  const EventTypeOption = ({ label, checked, onToggle }: {
+    label: string;
+    checked: boolean;
+    onToggle: () => void;
+  }) => (
+    <TouchableOpacity 
+      style={styles.eventTypeOption}
+      onPress={onToggle}
+    >
+      <Ionicons 
+        name={checked ? "checkmark-circle" : "checkmark-circle-outline"} 
+        size={22} 
+        color={checked ? colors.primary : colors.gray400} 
+      />
+      <Text style={[styles.eventTypeLabel, checked && styles.eventTypeLabelSelected]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+
+  const toggleCommunity = (community: string) => {
+    if (formData.selectedCommunities.includes(community)) {
+      setFormData({ ...formData, selectedCommunities: formData.selectedCommunities.filter((c) => c !== community) });
+    } else {
+      setFormData({ ...formData, selectedCommunities: [...formData.selectedCommunities, community] });
+    }
+  };
+
+  const toggleHousing = (housing: string) => {
+    if (formData.selectedHousing.includes(housing)) {
+      setFormData({ ...formData, selectedHousing: formData.selectedHousing.filter((h) => h !== housing) });
+    } else {
+      setFormData({ ...formData, selectedHousing: [...formData.selectedHousing, housing] });
+    }
+  };
+
+  const toggleClubInterest = (clubType: string) => {
+    if (formData.selectedClubInterests.includes(clubType)) {
+      setFormData({ ...formData, selectedClubInterests: formData.selectedClubInterests.filter((c) => c !== clubType) });
+    } else {
+      setFormData({ ...formData, selectedClubInterests: [...formData.selectedClubInterests, clubType] });
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Welcome!</Text>
-          <Text style={styles.subtitle}>Let's personalize your experience</Text>
+      <View style={styles.header}>
+        <TouchableOpacity 
+          style={styles.backButton}
+          onPress={() => router.back()}
+        >
+          <Ionicons name="chevron-back" size={28} color={colors.gray900} />
+        </TouchableOpacity>
+        <View style={styles.headerTextContainer}>
+          <Text style={styles.headerTitle}>Welcome to your new journey!</Text>
         </View>
+      </View>
+
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        <Image
+          source={require('@/assets/images/admitted-quiz.png')}
+          style={styles.headerImage}
+          resizeMode="cover"
+        />
 
         <View style={styles.formGroup}>
           <Text style={styles.sectionTitle}>When will you arrive?</Text>
@@ -133,119 +228,160 @@ export default function AdmittedQuestionsScreen() {
           )}
         </View>
 
-        <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Monthly Budget for Housing</Text>
-          <View style={styles.optionsGrid}>
-            {budgetRanges.map((budget) => (
-              <TouchableOpacity
-                key={budget}
-                style={[
-                  styles.optionCard,
-                  formData.monthlyBudget === budget && styles.optionCardSelected,
-                ]}
-                onPress={() => setFormData({ ...formData, monthlyBudget: budget })}
-              >
-                <Ionicons 
-                  name="wallet-outline"
-                  size={24} 
-                  color={formData.monthlyBudget === budget ? colors.white : colors.primary}
-                  style={styles.optionIcon}
-                />
-                <Text
-                  style={[
-                    styles.optionText,
-                    formData.monthlyBudget === budget && styles.optionTextSelected,
-                  ]}
-                >
-                  {budget}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Housing Options</Text>
+          <Text style={styles.sectionSubtitle}>Select your monthly budget and preferences</Text>
+          <Slider
+            style={{width: '100%', height: 40}}
+            minimumValue={500}
+            maximumValue={3000}
+            step={100}
+            value={formData.monthlyBudget}
+            onValueChange={(value: number) => setFormData({ ...formData, monthlyBudget: value })}
+            minimumTrackTintColor={colors.primary}
+            maximumTrackTintColor={colors.gray200}
+          />
+         <Text style={styles.budgetText}>${formData.monthlyBudget}</Text>
+          {/* <TouchableOpacity
+            style={styles.findOptionButton}
+            onPress={() => setShowAdditionalPreferences(!showAdditionalPreferences)}
+          >
+            <Text style={styles.findOptionButtonText}>Find Your Perfect Option</Text>
+          </TouchableOpacity>
+          {showAdditionalPreferences && (
+            <View style={styles.additionalPreferences}>
+              <OptionCard
+                option="On-campus"
+                selected={formData.housing === 'On-campus'}
+                onPress={() => setFormData({ ...formData, housing: 'On-campus' })}
+                icon="home-outline"
+              />
+              <OptionCard
+                option="Off-campus"
+                selected={formData.housing === 'Off-campus'}
+                onPress={() => setFormData({ ...formData, housing: 'Off-campus' })}
+                icon="home-outline"
+              />
+              <OptionCard
+                option="AC"
+                selected={formData.housing === 'AC'}
+                onPress={() => setFormData({ ...formData, housing: 'AC' })}
+                icon="snow-outline"
+              />
+              <OptionCard
+                option="Non-AC"
+                selected={formData.housing === 'Non-AC'}
+                onPress={() => setFormData({ ...formData, housing: 'Non-AC' })}
+                icon="sunny-outline"
+              />
+              <OptionCard
+                option="Apartment"
+                selected={formData.housing === 'Apartment'}
+                onPress={() => setFormData({ ...formData, housing: 'Apartment' })}
+                icon="business-outline"
+              />
+              <OptionCard
+                option="Social Options"
+                selected={formData.housing === 'Social Options'}
+                onPress={() => setFormData({ ...formData, housing: 'Social Options' })}
+                icon="people-outline"
+              />
+            </View> 
+          )} */}
+        </View> 
 
-        <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Where will you live?</Text>
-          <View style={styles.optionsGrid}>
-            {housingOptions.map((option) => (
-              <TouchableOpacity
-                key={option}
-                style={[
-                  styles.optionCard,
-                  formData.housing === option && styles.optionCardSelected,
-                ]}
-                onPress={() => setFormData({ ...formData, housing: option })}
-              >
-                <Ionicons 
-                  name={option === 'Not decided' ? 'help-circle-outline' : 'home-outline'} 
-                  size={24} 
-                  color={formData.housing === option ? colors.white : colors.primary}
-                  style={styles.optionIcon}
-                />
-                <Text
-                  style={[
-                    styles.optionText,
-                    formData.housing === option && styles.optionTextSelected,
-                  ]}
-                >
-                  {option}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
+        
 
-        <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Food preferences</Text>
-          <View style={styles.optionsGrid}>
-            {foodPreferences.map((pref) => (
-              <TouchableOpacity
-                key={pref}
-                style={[
-                  styles.optionCard,
-                  formData.foodPreference === pref && styles.optionCardSelected,
-                ]}
-                onPress={() => setFormData({ ...formData, foodPreference: pref })}
-              >
-                <Ionicons 
-                  name={pref === 'Cook' ? 'restaurant-outline' : pref === 'Meal plan' ? 'card-outline' : 'fast-food-outline'} 
-                  size={24} 
-                  color={formData.foodPreference === pref ? colors.white : colors.primary}
-                  style={styles.optionIcon}
-                />
-                <Text
-                  style={[
-                    styles.optionText,
-                    formData.foodPreference === pref && styles.optionTextSelected,
-                  ]}
-                >
-                  {pref}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
 
         <View style={[styles.formGroup, styles.preferencesCard]}>
           <Text style={styles.sectionTitle}>Additional Preferences</Text>
+          <SwitchOption
+            label="Bridge Buddy / Mentorship"
+            value={formData.wantsBridgeBuddy}
+            onChange={(value) => setFormData({ ...formData, wantsBridgeBuddy: value })}
+            icon="people-circle-outline"
+          />
+          {formData.wantsBridgeBuddy && (
+            <View style={styles.eventPreferencesContainer}>
+              <Text style={styles.eventPreferencesTitle}>Would you like a student mentor to help you get started?</Text>
+              <Text style={styles.infoText}>👉 Triggers mentor matching or "Bridge Buddy" feature post-arrival</Text>
+            </View>
+          )}
+          
+          <SwitchOption
+            label="Student Organizations Preview"
+            value={formData.interestedInClubs}
+            onChange={(value) => setFormData({ ...formData, interestedInClubs: value })}
+            icon="people-outline"
+          />
+          {formData.interestedInClubs && (
+            <View style={styles.eventPreferencesContainer}>
+              <Text style={styles.eventPreferencesTitle}>Which organizations would you like to learn more about?</Text>
+              {[
+                'Student Government',
+                'Fraternities',
+                'Sororities',
+                'Business Fraternities',
+                'Engineering Fraternities',
+                'Professional Clubs',
+                'Social Clubs'
+              ].map((clubType) => (
+                <EventTypeOption
+                  key={clubType}
+                  label={clubType}
+                  checked={formData.selectedClubInterests.includes(clubType)}
+                  onToggle={() => {
+                    const newInterests = formData.selectedClubInterests.includes(clubType)
+                      ? formData.selectedClubInterests.filter(c => c !== clubType)
+                      : [...formData.selectedClubInterests, clubType];
+                    setFormData({ ...formData, selectedClubInterests: newInterests });
+                  }}
+                />
+              ))}
+              <Text style={styles.infoText}>👉 Get sneak peeks and early information about student organizations</Text>
+            </View>
+          )}
+          
           <SwitchOption
             label="Connect with Indian students"
             value={formData.meetIndianStudents}
             onChange={(value) => setFormData({ ...formData, meetIndianStudents: value })}
             icon="people-outline"
           />
+          {formData.meetIndianStudents && (
+            <View style={styles.eventPreferencesContainer}>
+              <Text style={styles.eventPreferencesTitle}>Which cultural communities would you like to be part of?</Text>
+              {['Hindi-speaking', 'South Indian (Tamil, Telugu, Malayalam)', 'Punjabi/North Indian', 'Mixed / Open to all'].map((community) => (
+                <EventTypeOption
+                  key={community}
+                  label={community}
+                  checked={formData.selectedCommunities.includes(community)}
+                  onToggle={() => toggleCommunity(community)}
+                />
+              ))}
+              <Text style={styles.infoText}>👉 Powers Feed recommendations, community chat invites</Text>
+            </View>
+          )}
           <SwitchOption
             label="Help finding roommates"
             value={formData.wantRoommateHelp}
             onChange={(value) => setFormData({ ...formData, wantRoommateHelp: value })}
             icon="home-outline"
           />
-          <SwitchOption
-            label="Dietary restrictions"
-            value={formData.hasDietaryRestrictions}
-            onChange={(value) => setFormData({ ...formData, hasDietaryRestrictions: value })}
-            icon="nutrition-outline"
-          />
+          {formData.wantRoommateHelp && (
+            <View style={styles.eventPreferencesContainer}>
+              <Text style={styles.eventPreferencesTitle}>What type of housing are you looking for?</Text>
+              {['Private room', 'Shared room', 'Female-only housing', 'Furnished only', 'Near campus preferred'].map((housing) => (
+                <EventTypeOption
+                  key={housing}
+                  label={housing}
+                  checked={formData.selectedHousing.includes(housing)}
+                  onToggle={() => toggleHousing(housing)}
+                />
+              ))}
+              <Text style={styles.infoText}>👉 Powers roommate recommendations, housing posts, timeline guidance respectively</Text>
+            </View>
+          )}
           <SwitchOption
             label="On-campus job interest"
             value={formData.wantsOnCampusJob}
@@ -258,20 +394,8 @@ export default function AdmittedQuestionsScreen() {
             onChange={(value) => setFormData({ ...formData, wantsAcademicHelp: value })}
             icon="school-outline"
           />
-          <SwitchOption
-            label="Scholarship information"
-            value={formData.needsScholarshipInfo}
-            onChange={(value) => setFormData({ ...formData, needsScholarshipInfo: value })}
-            icon="cash-outline"
-          />
-          <SwitchOption
-            label="Part-time work opportunities"
-            value={formData.interestedInPartTimeWork}
-            onChange={(value) => setFormData({ ...formData, interestedInPartTimeWork: value })}
-            icon="business-outline"
-          />
+          
         </View>
-
         <TouchableOpacity style={styles.submitButton} onPress={handleSave}>
           <Text style={styles.submitButtonText}>Continue</Text>
           <Ionicons name="arrow-forward-outline" size={20} color={colors.white} style={styles.submitIcon} />
@@ -284,31 +408,38 @@ export default function AdmittedQuestionsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.gray50,
+    backgroundColor: colors.white,
+  },
+  header: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.gray100,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  backButton: {
+    marginRight: spacing.sm,
+    padding: spacing.xs,
+    marginLeft: -spacing.xs,
+  },
+  headerTextContainer: {
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginBottom: 2,
+  },
+  headerImage: {
+    width: '100%',
+    height: 200,
+    marginBottom: spacing.lg,
   },
   scrollView: {
     flex: 1,
-  },
-  header: {
     padding: spacing.lg,
-    paddingTop: Platform.OS === 'ios' ? spacing.xxl : spacing.xxl + spacing.lg,
-    paddingBottom: spacing.xl,
-    backgroundColor: colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.gray100,
-  },
-  title: {
-    fontSize: 40,
-    fontWeight: '700',
-    color: colors.gray900,
-    marginBottom: spacing.sm,
-    includeFontPadding: false,
-    lineHeight: 48,
-  },
-  subtitle: {
-    fontSize: 18,
-    color: colors.gray600,
-    lineHeight: 24,
   },
   formGroup: {
     marginTop: spacing.xl,
@@ -319,6 +450,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.gray900,
     marginBottom: spacing.lg,
+  },
+  sectionSubtitle: {
+    fontSize: 16,
+    color: colors.gray600,
+    marginBottom: spacing.md,
   },
   dateButton: {
     flexDirection: 'row',
@@ -408,8 +544,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: colors.primary,
     marginHorizontal: spacing.lg,
-    marginVertical: spacing.xl,
-    padding: spacing.lg,
+    marginVertical: spacing.lg,
+    padding: spacing.md,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -423,5 +559,66 @@ const styles = StyleSheet.create({
   },
   submitIcon: {
     marginLeft: spacing.xs,
+  },
+  section: {
+    marginTop: spacing.xl,
+    padding: spacing.lg,
+  },
+  budgetText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginTop: spacing.md,
+  },
+  findOptionButton: {
+    backgroundColor: colors.primary,
+    padding: spacing.md,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: spacing.md,
+  },
+  findOptionButtonText: {
+    color: colors.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  additionalPreferences: {
+    marginTop: spacing.md,
+    backgroundColor: 'rgba(59, 130, 246, 0.05)',
+    borderRadius: 12,
+    padding: spacing.md,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+  },
+  eventTypeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+  },
+  eventTypeLabel: {
+    fontSize: 16,
+    color: colors.gray900,
+    marginLeft: spacing.md,
+  },
+  eventTypeLabelSelected: {
+    color: colors.primary,
+  },
+  eventPreferencesContainer: {
+    marginTop: spacing.md,
+    backgroundColor: 'rgba(59, 130, 246, 0.05)',
+    borderRadius: 12,
+    padding: spacing.md,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+  },
+  eventPreferencesTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: colors.gray900,
+    marginBottom: spacing.md,
+  },
+  infoText: {
+    fontSize: 14,
+    color: colors.gray600,
   },
 }); 

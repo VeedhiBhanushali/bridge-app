@@ -535,7 +535,7 @@ export default function DiscoveryScreen() {
                 userPreferences.discovery.quality.join(', ') : 
                 userPreferences.discovery.quality}</Text>
             )}
-          </View>
+      </View>
         )}
         
         {/* Show loading state while waiting for quiz to complete */}
@@ -569,13 +569,13 @@ export default function DiscoveryScreen() {
             {sections.map(section => renderSection(section))}
           </>
         )}
-
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            All locations are verified and recommended by international students
-          </Text>
-        </View>
-      </ScrollView>
+      
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>
+          All locations are verified and recommended by international students
+        </Text>
+      </View>
+    </ScrollView>
       
       {/* Discovery Preferences Quiz */}
       <DiscoverQuiz 
