@@ -22,6 +22,9 @@ import { TUTORIAL_KEYS } from '../lib/tutorial';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import { doc, updateDoc, getDoc } from 'firebase/firestore';
+import { db, auth, initializeUserProfile } from '../lib/firebase';
+import { useAuth } from '../lib/auth';
 
 // Define types for our hierarchical data
 type SelectionItem = {
@@ -533,6 +536,9 @@ enum SelectionStep {
 
 export default function StudentInfo() {
   const router = useRouter();
+  const { user, hasStoredUser } = useAuth();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedDegreeLevel, setSelectedDegreeLevel] = useState<SelectionItem | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     degreeLevel: '',
@@ -732,24 +738,17 @@ export default function StudentInfo() {
 
   const handleSubmit = async () => {
     try {
-      const selectedStage = await AsyncStorage.getItem('selectedStage');
-      if (!selectedStage) {
-        Alert.alert('Error', 'Could not determine your stage. Please try again.');
+      // Validate required fields
+      if (!formData.degreeLevel || !formData.college || !formData.department || !formData.major) {
+        Alert.alert('Missing Information', 'Please fill out all required fields');
         return;
       }
-      const currentProfile = await AsyncStorage.getItem('userProfile');
-      const baseProfile = currentProfile ? JSON.parse(currentProfile) : {
-        displayName: '',
-        bio: '',
-        location: '',
-        profilePicture: '',
-        interests: [],
-        photos: [],
-        connections: 0
-      };
-      const updatedProfile = {
-        ...baseProfile,
-        displayName: formData.name,
+
+      setIsSubmitting(true);
+      console.log('Starting student info submission process');
+
+      // Create studentInfo object
+      const studentInfo = {
         degreeLevel: formData.degreeLevel,
         degreeLevelLabel: formData.degreeLevelLabel,
         college: formData.college,
@@ -760,22 +759,146 @@ export default function StudentInfo() {
         majorLabel: formData.majorLabel,
         graduationYear: formData.graduationYear,
         interests: formData.interests,
+        name: formData.name,
+        updatedAt: new Date().toISOString()
       };
-      await AsyncStorage.setItem('userProfile', JSON.stringify(updatedProfile));
-      if (selectedStage === 'ADMITTED') {
-        await AsyncStorage.removeItem(TUTORIAL_KEYS.ADMITTED);
-        await AsyncStorage.removeItem(TUTORIAL_KEYS.ADMITTED_YOUR_PATH);
-      } else if (selectedStage === 'STUDYING') {
-        await AsyncStorage.removeItem(TUTORIAL_KEYS.STUDYING);
+
+      // First save to AsyncStorage for persistence
+      await AsyncStorage.setItem('studentInfo', JSON.stringify(studentInfo));
+      await AsyncStorage.setItem('studentInfoCompleted', 'true');
+      console.log('Student info saved to AsyncStorage');
+
+      // Get saved stage
+      const savedStage = await AsyncStorage.getItem('selectedStage');
+      console.log('Current saved stage:', savedStage);
+      
+      // Get stored user ID from AsyncStorage
+      const storedUserId = await AsyncStorage.getItem('currentUserId');
+      const storedUserData = await AsyncStorage.getItem('userData');
+      let storedUser = null;
+      if (storedUserData) {
+        storedUser = JSON.parse(storedUserData);
       }
-      if (selectedStage === 'ADMITTED') {
-        router.replace('/(quiz)/admitted-questions');
-      } else if (selectedStage === 'STUDYING') {
-        router.replace('/(quiz)/studying-questions');
+      
+      console.log('StudentInfo - Current auth state:', { 
+        firebaseUser: user ? user.uid : 'null',
+        hasStoredUser,
+        storedUserId: storedUserId || 'null'
+      });
+      
+      // Save to Firestore if user is authenticated via Firebase
+      if (user) {
+        try {
+          console.log('Using Firebase user to save to Firestore:', user.uid);
+          
+          // First check if user document exists
+          const userDocRef = doc(db, 'users', user.uid);
+          const userDoc = await getDoc(userDocRef);
+          
+          if (!userDoc.exists()) {
+            // User document doesn't exist, create it first
+            console.log('User document not found in Firestore, creating it first');
+            await initializeUserProfile(
+              user.uid, 
+              user.email || '', 
+              formData.name || user.displayName || ''
+            );
+            console.log('User profile initialized in Firestore');
+          }
+          
+          // Update Firestore with student info
+          await updateDoc(userDocRef, {
+            studentInfo,
+            stage: savedStage || 'ONBOARDING_COMPLETED',
+            'profileCompletion.studentInfo': { completed: true, completedAt: new Date() }
+          });
+          
+          console.log('Student info saved to Firestore for user:', user.uid);
+        } catch (error) {
+          console.error('Error saving to Firestore:', error);
+          // Continue with local data even if Firestore fails
+        }
+      } else if (storedUserId && storedUser) {
+        // We have a stored user ID but no active Firebase auth
+        try {
+          console.log('Using stored user ID to save to Firestore:', storedUserId);
+          
+          // First check if user document exists
+          const userDocRef = doc(db, 'users', storedUserId);
+          const userDoc = await getDoc(userDocRef);
+          
+          if (!userDoc.exists()) {
+            // User document doesn't exist, create it first
+            console.log('User document not found in Firestore, creating it first');
+            await initializeUserProfile(
+              storedUserId, 
+              storedUser.email || '', 
+              formData.name || storedUser.displayName || ''
+            );
+            console.log('User profile initialized in Firestore with stored user data');
+          }
+          
+          // Now update the document
+          await updateDoc(userDocRef, {
+            studentInfo,
+            stage: savedStage || 'ONBOARDING_COMPLETED',
+            'profileCompletion.studentInfo': { completed: true, completedAt: new Date() }
+          });
+          console.log('Student info saved to Firestore using stored ID');
+        } catch (error) {
+          console.error('Error saving to Firestore with stored ID:', error);
+        }
+      } else {
+        console.log('No authenticated user - using only AsyncStorage');
+        Alert.alert(
+          'Information Saved Locally',
+          'Your profile has been saved locally. To ensure your data is securely stored and accessible across devices, please consider creating an account.',
+          [
+            { text: 'Continue Without Account', style: 'cancel' },
+            { 
+              text: 'Create Account', 
+              onPress: () => {
+                // First navigate to stage selection
+                if (savedStage === 'ADMITTED') {
+                  router.push('/(quiz)/admitted-questions');
+                } else if (savedStage === 'STUDYING') {
+                  router.push('/(quiz)/studying-questions');
+                } else {
+                  router.push('/(quiz)/stage');
+                }
+                
+                // Then show login prompt after a short delay
+                setTimeout(() => {
+                  Alert.alert(
+                    'Create an Account',
+                    'Would you like to create an account now to save your progress?',
+                    [
+                      { text: 'Not Now', style: 'cancel' },
+                      { text: 'Sign Up', onPress: () => router.push('/login') }
+                    ]
+                  );
+                }, 500);
+              } 
+            }
+          ]
+        );
+        return;
+      }
+
+      // Navigate based on saved stage
+      if (savedStage === 'ADMITTED') {
+        router.push('/(quiz)/admitted-questions');
+      } else if (savedStage === 'STUDYING') {
+        router.push('/(quiz)/studying-questions');
+      } else {
+        // Default to stage selection if no stage
+        router.push('/(quiz)/stage');
       }
     } catch (error) {
-      console.error('Error handling form submission:', error);
-      Alert.alert('Error', 'Something went wrong. Please try again.');
+      console.error('Error in handleSubmit:', error);
+      Alert.alert('Error', 'Failed to save your information. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1153,16 +1276,18 @@ export default function StudentInfo() {
           </View>
         </Animated.View>
 
-        <Button
-          variant="primary"
-          size="large"
-          fullWidth
-          onPress={handleSubmit}
-          style={styles.submitButton}
-          disabled={!formData.name || !formData.major}
-        >
-          Continue ➔
-        </Button>
+        <View style={styles.buttonContainer}>
+          <Button
+            variant="primary"
+            size="large"
+            onPress={handleSubmit}
+            disabled={isSubmitting}
+            loading={isSubmitting}
+            style={styles.submitButton}
+          >
+            {isSubmitting ? "Saving..." : "Continue ➔"}
+          </Button>
+        </View>
       </ScrollView>
 
       {/* Hierarchical Picker Modal */}
@@ -1564,5 +1689,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     fontSize: 14,
     marginLeft: 4,
+  },
+  buttonContainer: {
+    marginTop: spacing.lg,
+    marginBottom: spacing.xl,
   },
 });

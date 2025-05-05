@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
   Platform,
   Modal,
   Dimensions,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,6 +16,8 @@ import { colors, spacing, typography, shadows } from '../lib/theme';
 import Text from '../components/ui/Text';
 import Button from '../components/ui/Button';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../lib/auth';
 
 // List of universities (you can expand this)
 const UNIVERSITIES = [
@@ -36,7 +39,34 @@ export default function Onboarding() {
   const [currentPage, setCurrentPage] = useState(0);
   const [selectedUniversity, setSelectedUniversity] = useState('');
   const [showUniversityList, setShowUniversityList] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const { user, hasStoredUser, storedUserId } = useAuth();
+  
+  // Check authentication status on component mount
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const storedUserId = await AsyncStorage.getItem('currentUserId');
+        console.log('Onboarding - Auth check:', {
+          firebaseUser: user ? 'found' : 'not found',
+          hasStoredUser,
+          storedUserId: storedUserId || 'none'
+        });
+        
+        // Check for university selection
+        const savedUniversity = await AsyncStorage.getItem('selectedUniversity');
+        if (savedUniversity) {
+          setSelectedUniversity(savedUniversity);
+          console.log('Found previously selected university:', savedUniversity);
+        }
+      } catch (error) {
+        console.error('Error checking auth in onboarding:', error);
+      }
+    };
+    
+    checkAuth();
+  }, [user, hasStoredUser, storedUserId]);
 
   const handleContinue = () => {
     if (currentPage === 0) {
@@ -177,10 +207,65 @@ export default function Onboarding() {
         variant="primary"
         size="large"
         fullWidth
-        onPress={() => router.push('/student-info')}
+        onPress={async () => {
+          try {
+            setIsLoading(true);
+            console.log('Proceeding with university selection:', selectedUniversity);
+            
+            // Check for authentication
+            const userId = user?.uid || await AsyncStorage.getItem('currentUserId');
+            console.log('Current authentication state:', {
+              selectedUniversity,
+              userId: userId || 'none',
+              firebaseUser: user ? 'found' : 'not found'
+            });
+            
+            // Check for any existing saved status
+            const onboardingStatus = await AsyncStorage.getItem('onboardingCompleted');
+            const studentInfoStatus = await AsyncStorage.getItem('studentInfoCompleted');
+            const savedStage = await AsyncStorage.getItem('selectedStage');
+            
+            console.log('Navigation flow check - Current status:', {
+              onboardingStatus: onboardingStatus || 'null',
+              studentInfoStatus: studentInfoStatus || 'null',
+              savedStage: savedStage || 'null'
+            });
+            
+            // Save onboarding completion status
+            await AsyncStorage.setItem('onboardingCompleted', 'true');
+            
+            // Store selected university in multiple places for redundancy
+            if (selectedUniversity) {
+              await AsyncStorage.setItem('selectedUniversity', selectedUniversity);
+              await AsyncStorage.setItem('universityName', selectedUniversity);
+              console.log('University selection saved:', selectedUniversity);
+            }
+            
+            console.log('Onboarding completed status saved to AsyncStorage');
+            
+            // If no stage is selected yet, set it to temporary value to ensure flow continues
+            if (!savedStage) {
+              await AsyncStorage.setItem('selectedStage', 'ONBOARDING_COMPLETED');
+              console.log('Setting temporary stage: ONBOARDING_COMPLETED');
+            }
+            
+            // Navigate to student info
+            router.push('/student-info');
+          } catch (error) {
+            console.error('Error saving onboarding status:', error);
+            Alert.alert(
+              'Error',
+              'There was a problem saving your selection. Please try again.',
+              [{ text: 'OK' }]
+            );
+          } finally {
+            setIsLoading(false);
+          }
+        }}
         style={styles.continueButton}
+        disabled={!selectedUniversity || isLoading}
       >
-        Continue
+        {isLoading ? 'Saving...' : 'Continue'}
       </Button>
     </View>
   );

@@ -22,7 +22,7 @@ import Text from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import * as Progress from 'react-native-progress';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
-import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
+import { getTutorialStatus, setTutorialCompleted, TUTORIAL_KEYS } from '@/lib/tutorial';
 import { TIMELINE_TASKS } from '@/lib/timeline-data';
 import { getUserProfile } from '@/lib/firebase';
 import { UserProfile } from '@/types/profile';
@@ -194,106 +194,129 @@ export default function AdmittedHome() {
   // Map to track completed tasks
   const [completedMap, setCompletedMap] = useState<Record<string, boolean>>({});
 
-  // Get user ID from AsyncStorage if not available from auth
+  // Load user preferences and activity data
   useEffect(() => {
-    const getUserIdFromStorage = async () => {
-      try {
-        if (!user) {
-          // No authenticated user, try to get from AsyncStorage
-          const storedUserId = await AsyncStorage.getItem('currentUserId');
-          console.log('Got user ID from AsyncStorage:', storedUserId);
-          if (storedUserId) {
-            setUserId(storedUserId);
-          } else {
-            console.warn('No user ID found in AsyncStorage');
-          }
-        } else {
-          // User is authenticated, use their ID
-          setUserId(user.uid);
-        }
-      } catch (error) {
-        console.error('Error getting userId from AsyncStorage:', error);
-      }
-    };
-    
-    getUserIdFromStorage();
-  }, [user]);
-
-  // Fetch user profile from Firestore
-  useEffect(() => {
-    const fetchProfile = async () => {
-      if (!userId) {
-        console.log('No user ID available yet');
-        return;
-      }
-      
+    const loadPreferences = async () => {
       setIsLoading(true);
       
       try {
-        console.log('Fetching profile for user ID:', userId);
-        const userDoc = await getDoc(doc(db, 'users', userId));
+        // Get user ID (either from Firebase auth or AsyncStorage)
+        const storedUserId = await AsyncStorage.getItem('currentUserId');
+        console.log('Using stored user ID from AsyncStorage:', storedUserId || 'null');
         
-        if (userDoc.exists()) {
-          const data = userDoc.data() as UserProfile;
-          console.log('Profile data from Firestore:', JSON.stringify(data, null, 2));
-          setUserProfile(data);
-          
-          // Get personalized suggestion from Bri
-          const suggestion = getBriPrompt(data);
-          setBriSuggestion(suggestion);
-          
-          // Build the completedMap from profileCompletion data
-          if (data.profileCompletion && data.profileCompletion.ADMITTED) {
-            const newCompletedMap: Record<string, boolean> = {};
-            
-            Object.entries(data.profileCompletion.ADMITTED).forEach(([taskId, taskData]) => {
-              if (taskData && typeof taskData === 'object' && 'completed' in taskData) {
-                newCompletedMap[taskId] = !!taskData.completed;
-              }
-            });
-            
-            console.log('Built completed map:', newCompletedMap);
-            setCompletedMap(newCompletedMap);
-          }
+        if (storedUserId) {
+          setUserId(storedUserId);
+        } else if (user) {
+          setUserId(user.uid);
         }
         
-        setIsLoading(false);
+        // Try to load profile from AsyncStorage first
+        console.log('Loading preferences from AsyncStorage');
+        
+        // Get Firestore profile if possible
+        if (userId) {
+          try {
+            console.log('Fetching profile for user ID:', userId);
+            const userRef = doc(db, 'users', userId);
+            const userDoc = await getDoc(userRef);
+            
+            if (userDoc.exists()) {
+              const data = userDoc.data() as UserProfile;
+              console.log('Profile data from Firestore:', JSON.stringify(data, null, 2));
+              setUserProfile(data);
+              
+              // IMPORTANT: Check if user is actually in the STUDYING or APPLYING stage
+              // and redirect them to the correct homepage
+              if (data.stage === 'STUDYING' || data.stage === 'CPT') {
+                console.log('User is in the STUDYING/CPT stage but viewing ADMITTED homepage');
+                // Update AsyncStorage with the correct stage
+                await AsyncStorage.setItem('selectedStage', data.stage);
+                await AsyncStorage.setItem('studyingTutorialCompleted', 'true');
+                await AsyncStorage.setItem('admittedQuizCompleted', 'true');
+                await AsyncStorage.setItem('studentInfoCompleted', 'true');
+                await AsyncStorage.setItem('onboardingCompleted', 'true');
+                
+                // Redirect to the studying homepage after a short delay
+                setTimeout(() => {
+                  console.log('Redirecting to STUDYING homepage');
+                  router.replace('/(studying)');
+                }, 500);
+                return;
+              } else if (data.stage === 'APPLYING') {
+                console.log('User is in the APPLYING stage but viewing ADMITTED homepage');
+                // Update AsyncStorage with the correct stage
+                await AsyncStorage.setItem('selectedStage', 'APPLYING');
+                await AsyncStorage.setItem('onboardingCompleted', 'true');
+                await AsyncStorage.setItem('studentInfoCompleted', 'true');
+                
+                // Redirect to the applying homepage after a short delay
+                setTimeout(() => {
+                  console.log('Redirecting to APPLYING homepage');
+                  router.replace('/(applying)');
+                }, 500);
+                return;
+              }
+              
+              // Check if this is first time visiting this page after login/signup
+              const hasVisitedAdmittedHome = await AsyncStorage.getItem('visited_admitted_home');
+              if (hasVisitedAdmittedHome !== 'true') {
+                // First time visit, always show tutorial
+                console.log('First time visiting admitted home, showing tutorial');
+                setShowTutorial(true);
+                await AsyncStorage.setItem('visited_admitted_home', 'true');
+              } else {
+                // Not first time, check regular tutorial status
+                const tutorialCompleted = await getTutorialStatus('ADMITTED');
+                setShowTutorial(!tutorialCompleted);
+              }
+              
+              // Build completed map from profile
+              if (data.profileCompletion?.ADMITTED) {
+                const completedObj = Object.entries(data.profileCompletion.ADMITTED).reduce((acc, [key, item]) => {
+                  acc[key] = item.completed;
+                  return acc;
+                }, {} as Record<string, boolean>);
+                console.log('Built completed map:', completedObj);
+                setCompletedMap(completedObj);
+              }
+            }
+          } catch (error) {
+            console.error('Error fetching user profile from Firestore:', error);
+          }
+        }
       } catch (error) {
-        console.error('Error fetching user profile:', error);
+        console.error('Error loading preferences:', error);
+      } finally {
         setIsLoading(false);
       }
     };
     
-    if (userId) {
-      fetchProfile();
-    }
-  }, [userId]);
+    loadPreferences();
+  }, [user, userId]);
 
   // Get the top two tasks
   const topTasks = useMemo(() => {
-    const admittedTasks = TIMELINE_TASKS.ADMITTED;
-    const tasks = [];
-    
-    // Find incomplete tasks first
-    for (const task of admittedTasks) {
-      if (!completedMap[task.id]) {
-        tasks.push(task);
-        if (tasks.length === 2) break;
-      }
+    const tasks = userProfile?.preferences?.degreeType === 'UG' 
+      ? TIMELINE_TASKS.UG 
+      : TIMELINE_TASKS.MS;
+    return tasks.slice(0, 3);
+  }, [userProfile]);
+
+  // Parse the completion data for metrics
+  const completedCount = Object.values(completedMap).filter(Boolean).length;
+  const totalTasks = Object.keys(completedMap).length || 10; // Fallback to 10 if no tasks
+  const percentComplete = Math.round((completedCount / totalTasks) * 100);
+
+  // Generate Bri suggestion if needed
+  useEffect(() => {
+    if (userProfile) {
+      const getSuggestion = async () => {
+        const suggestion = await getBriPrompt(userProfile);
+        setBriSuggestion(suggestion);
+      };
+      getSuggestion();
     }
-    
-    // If we don't have 2 tasks yet, add completed ones
-    if (tasks.length < 2) {
-      for (const task of admittedTasks) {
-        if (completedMap[task.id] && !tasks.find(t => t.id === task.id)) {
-          tasks.push(task);
-          if (tasks.length === 2) break;
-        }
-      }
-    }
-    
-    return tasks;
-  }, [completedMap]);
+  }, [userProfile]);
 
   // Force tutorial to show for testing
   useEffect(() => {

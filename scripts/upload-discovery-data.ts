@@ -54,8 +54,18 @@ const uploadDiscoveryData = async () => {
   const batch = db.batch();
   const collection = db.collection('discoveries');
   
+  // Define proper interface for the discovery items
+  interface DiscoveryItem {
+    id: string;
+    name: string;
+    tags: string[] | string;
+    createdAt: any;
+    updatedAt: any;
+    [key: string]: any; // Allow additional properties
+  }
+  
   for (const item of data) {
-    const record: any = { ...item };
+    const record = { ...(item as Record<string, any>) } as DiscoveryItem;
     
     // Generate ID if not provided
     if (!record.id || record.id === '') {
@@ -64,7 +74,10 @@ const uploadDiscoveryData = async () => {
     
     // Format tags if provided as a string
     if (typeof record.tags === 'string') {
-      record.tags = record.tags.split(',').map((tag: string) => tag.trim());
+      record.tags = (record.tags as string).split(',').map((tag) => tag.trim());
+    } else if (!record.tags) {
+      // Initialize as empty array if missing
+      record.tags = [];
     }
     
     // Set timestamps if not provided

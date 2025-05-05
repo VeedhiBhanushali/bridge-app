@@ -20,6 +20,8 @@ import { Stack } from 'expo-router';
 import { colors, spacing } from '../lib/theme';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 const GRID_ITEMS_PER_ROW = 3;
 const GRID_SPACING = 2;
@@ -64,11 +66,59 @@ export default function UserProfile() {
 
   const loadProfile = async () => {
     try {
+      // First try to get profile from Firestore if user is logged in
+      const userId = await AsyncStorage.getItem('currentUserId');
+      if (userId) {
+        const userDocRef = doc(db, 'users', userId);
+        const userDoc = await getDoc(userDocRef);
+        
+        if (userDoc.exists()) {
+          const userData = userDoc.data();
+          // Map Firestore user data to our Profile type
+          const userProfile: Profile = {
+            displayName: userData.name || '',
+            bio: userData.bio || 'Computer Science student. Passionate about mobile development and AI.',
+            location: userData.country || 'San Jose, CA',
+            profilePicture: userData.profilePicture || '',
+            major: userData.major || (userData.studentInfo?.major || ''),
+            graduationYear: userData.graduationYear || (userData.studentInfo?.graduationYear || ''),
+            interests: userData.interests || [],
+            photos: userData.photos || [],
+            connections: userData.connections || 0
+          };
+          setProfile(userProfile);
+          setEditedProfile(userProfile);
+          console.log('Profile loaded from Firestore');
+          setLoading(false);
+          return;
+        }
+      }
+      
+      // Fallback to AsyncStorage if Firestore fails or user is not logged in
       const savedProfile = await AsyncStorage.getItem('userProfile');
       if (savedProfile) {
         const parsedProfile = JSON.parse(savedProfile);
         setProfile(parsedProfile);
         setEditedProfile(parsedProfile);
+      }
+      
+      // Last resort, check if we have studentInfo in AsyncStorage
+      const studentInfoStr = await AsyncStorage.getItem('studentInfo');
+      if (studentInfoStr) {
+        const studentInfo = JSON.parse(studentInfoStr);
+        // Update profile with studentInfo data
+        setProfile(prev => ({
+          ...prev,
+          displayName: studentInfo.name || prev.displayName,
+          major: studentInfo.major || prev.major,
+          interests: studentInfo.interests || prev.interests
+        }));
+        setEditedProfile(prev => ({
+          ...prev,
+          displayName: studentInfo.name || prev.displayName,
+          major: studentInfo.major || prev.major,
+          interests: studentInfo.interests || prev.interests
+        }));
       }
     } catch (error) {
       console.error('Error loading profile:', error);

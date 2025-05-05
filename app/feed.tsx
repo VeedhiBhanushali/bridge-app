@@ -147,14 +147,30 @@ export default function Feed() {
   };
 
   const handleLike = async (post: Post) => {
-    if (!user) {
-      router.push('/login');
-      return;
-    }
-    
     try {
-      await toggleLike(post.id, user.uid);
-      loadPosts();
+      if (user) {
+        await toggleLike(post.id, user.uid);
+      }
+      // Even if no user, we'll still update the UI optimistically
+      const updatedPosts = posts.map(p => {
+        if (p.id === post.id) {
+          const likes = p.likes || [];
+          const userLiked = user && likes.includes(user.uid);
+          return {
+            ...p,
+            likes: userLiked ? 
+              likes.filter(id => id !== user.uid) : 
+              user ? [...likes, user.uid] : likes
+          };
+        }
+        return p;
+      });
+      setPosts(updatedPosts);
+      
+      // Only refresh from server if we have a user
+      if (user) {
+        loadPosts();
+      }
     } catch (error) {
       console.error('Error toggling like:', error);
     }
@@ -291,11 +307,34 @@ export default function Feed() {
           {item.content}
         </Text>
         <View style={styles.cardFooter}>
-          <View style={styles.commentCount}>
-            <Ionicons name="chatbubble-outline" size={20} color="#666" />
-            <Text style={styles.commentCountText}>
-              {getCommentCount(item)} Comments
-            </Text>
+          <View style={styles.cardActions}>
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={(e) => {
+                e.stopPropagation();
+                if (isActualPost) {
+                  handleLike(item as Post);
+                }
+              }}
+            >
+              <Ionicons 
+                name={isActualPost && user && (item as Post).likes?.includes(user.uid) ? "heart" : "heart-outline"} 
+                size={24} 
+                color={isActualPost && user && (item as Post).likes?.includes(user.uid) ? "#ff4444" : "#666"} 
+              />
+              <Text style={[
+                styles.actionText,
+                isActualPost && user && (item as Post).likes?.includes(user.uid) && styles.actionTextLiked
+              ]}>
+                {isActualPost ? (item as Post).likes?.length || 0 : 0}
+              </Text>
+            </TouchableOpacity>
+            <View style={styles.commentCount}>
+              <Ionicons name="chatbubble-outline" size={20} color="#666" />
+              <Text style={styles.commentCountText}>
+                {getCommentCount(item)} Comments
+              </Text>
+            </View>
           </View>
           <Text style={styles.timestamp}>
             {item.timestamp instanceof Date 
@@ -562,6 +601,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.gray50,
   },
+  centered: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -648,6 +691,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  cardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  actionText: {
+    fontSize: 14,
+    color: '#666',
+  },
+  actionTextLiked: {
+    color: '#ff4444',
   },
   commentCount: {
     flexDirection: 'row',
@@ -823,15 +883,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
-  },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  actionText: {
-    fontSize: 12,
-    color: '#666',
   },
   postContent: {
     padding: 16,

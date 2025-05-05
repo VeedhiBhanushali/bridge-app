@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,16 +8,19 @@ import {
   Switch,
   Platform,
   Image,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
-import { doc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { db, auth, logUserActivity } from '@/lib/firebase';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { colors, spacing, shadows } from '@/lib/theme';
 import Text from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const housingOptions = [
   'On-campus dorm',
@@ -35,46 +38,285 @@ const budgetRanges = [
   'Above $1600',
 ];
 
+type School = {
+  name: string;
+  selected: boolean;
+};
+
+// Define types for preferences
+type CommunityPreference = string;
+type HousingPreference = string;
+type ClubInterest = string;
+
+// Type for form data
+interface AdmittedFormData {
+  arrivalDate: Date;
+  meetIndianStudents: boolean;
+  wantRoommateHelp: boolean;
+  wantsOnCampusJob: boolean;
+  wantsAcademicHelp: boolean;
+  monthlyBudget: number;
+  wantsBridgeBuddy: boolean;
+  interestedInClubs: boolean;
+  selectedCommunities: CommunityPreference[];
+  selectedHousing: HousingPreference[];
+  selectedClubInterests: ClubInterest[];
+  degreeType: 'UG' | 'MS' | 'PhD';
+}
+
 export default function AdmittedQuestionsScreen() {
+  const { user, hasStoredUser, storedUserId } = useAuth();
   const router = useRouter();
-  const { user } = useAuth();
-  const [formData, setFormData] = useState({
-    arrivalDate: new Date(),
-    housing: '',
-    meetIndianStudents: false,
-    wantRoommateHelp: false,
-    foodPreference: '',
-    hasDietaryRestrictions: false,
-    wantsOnCampusJob: false,
-    wantsAcademicHelp: false,
-    monthlyBudget: 0,
-    needsScholarshipInfo: false,
-    interestedInPartTimeWork: false,
-    selectedCommunities: [] as string[],
-    selectedHousing: [] as string[],
-    wantsBridgeBuddy: false,
-    interestedInClubs: false,
-    selectedClubInterests: [] as string[],
-  });
+  const [isSaving, setIsSaving] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showAdditionalPreferences, setShowAdditionalPreferences] = useState(false);
-
-  const handleSave = async () => {
+  
+  // Initialize form with defaults
+  const [formData, setFormData] = useState<AdmittedFormData>({
+    arrivalDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
+    meetIndianStudents: false,
+    wantRoommateHelp: false,
+    wantsOnCampusJob: false,
+    wantsAcademicHelp: false,
+    monthlyBudget: 1200,
+    wantsBridgeBuddy: false,
+    interestedInClubs: false,
+    selectedCommunities: [],
+    selectedHousing: [],
+    selectedClubInterests: [],
+    degreeType: 'UG', // Start with UG but we'll update this from actual data
+  });
+  
+  // Helper function to load existing preferences
+  const loadExistingPreferences = async () => {
+    // First try to get degree type from student info
     try {
-      if (user?.uid) {
-        await setDoc(doc(db, 'users', user.uid), {
+      const studentInfoStr = await AsyncStorage.getItem('studentInfo');
+      if (studentInfoStr) {
+        const studentInfo = JSON.parse(studentInfoStr);
+        console.log('Found student info in AsyncStorage:', studentInfo);
+        
+        let degreeType: 'UG' | 'MS' = 'UG';
+        
+        // Map degree level correctly
+        if (studentInfo.degreeLevel) {
+          if (studentInfo.degreeLevel === 'undergraduate') {
+            degreeType = 'UG';
+          } else if (studentInfo.degreeLevel === 'graduate') {
+            degreeType = 'MS';
+          }
+        }
+        
+        // Update form with just the degree type for now
+        setFormData(prev => ({ ...prev, degreeType }));
+      }
+    } catch (err) {
+      console.error('Error loading student info from AsyncStorage:', err);
+    }
+    
+    // Try to load from AsyncStorage first for quick display
+    try {
+      const savedPrefsJson = await AsyncStorage.getItem('admittedPreferences');
+      if (savedPrefsJson) {
+        const savedPrefs = JSON.parse(savedPrefsJson);
+        console.log('Found saved admitted preferences in AsyncStorage');
+        
+        // Convert stored date string back to Date object
+        if (savedPrefs.arrivalDate) {
+          savedPrefs.arrivalDate = new Date(savedPrefs.arrivalDate);
+        }
+        
+        setFormData(prev => ({ ...prev, ...savedPrefs }));
+      }
+    } catch (err) {
+      console.error('Error loading preferences from AsyncStorage:', err);
+    }
+    
+    // If we have a Firebase user, try to load from Firestore
+    if (user) {
+      try {
+        const userRef = doc(db, 'users', user.uid);
+        const userDoc = await getDoc(userRef);
+        
+        if (userDoc.exists() && userDoc.data().preferences) {
+          const firestorePrefs = userDoc.data().preferences;
+          console.log('Found user preferences in Firestore');
+          
+          // Convert stored date string back to Date object
+          if (firestorePrefs.arrivalDate) {
+            firestorePrefs.arrivalDate = new Date(firestorePrefs.arrivalDate);
+          }
+          
+          // Update form with Firestore data
+          setFormData(prev => ({ ...prev, ...firestorePrefs }));
+        }
+      } catch (error) {
+        console.error('Error loading preferences from Firestore:', error);
+      }
+    }
+  };
+  
+  // Check for authentication on component mount
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        console.log('AdmittedQuestions - Current auth state:', {
+          firebaseUser: user ? user.uid : 'null',
+          hasStoredUser,
+          storedUserId: await AsyncStorage.getItem('currentUserId') || 'null'
+        });
+        
+        // Check for stored user data in AsyncStorage
+        const storedUserData = await AsyncStorage.getItem('userData');
+        console.log('Stored user in AsyncStorage:', storedUserData || 'null');
+      } catch (error) {
+        console.error('Error checking authentication:', error);
+      }
+    };
+    
+    checkAuth();
+  }, [user, hasStoredUser, storedUserId]);
+  
+  // Load any existing preferences on mount
+  useEffect(() => {
+    loadExistingPreferences();
+  }, [user]);
+
+  // Helper to save preferences to AsyncStorage
+  const saveToAsyncStorage = async () => {
+    try {
+      // Format date to string for storage
+      const dataToStore = {
+        ...formData,
+        arrivalDate: formData.arrivalDate.toISOString(),
+      };
+      
+      await AsyncStorage.setItem('admittedPreferences', JSON.stringify(dataToStore));
+      await AsyncStorage.setItem('selectedStage', 'ADMITTED');
+      
+      // Mark the admitted quiz as completed
+      await AsyncStorage.setItem('admittedQuizCompleted', 'true');
+      
+      console.log('Preferences saved to AsyncStorage');
+      return true;
+    } catch (error) {
+      console.error('Error saving to AsyncStorage:', error);
+      return false;
+    }
+  };
+
+  // Handle save button press
+  const handleSave = async () => {
+    // Prevent double submission
+    if (isSaving) return;
+    setIsSaving(true);
+    
+    try {
+      // Always save to AsyncStorage first
+      await saveToAsyncStorage();
+      
+      // Get stored user ID
+      const storedUserId = await AsyncStorage.getItem('currentUserId');
+      
+      // First check if user is already authenticated with Firebase
+      if (user) {
+        console.log('User is authenticated with Firebase, saving to Firestore');
+        
+        // User is authenticated - save to Firestore
+        const userRef = doc(db, 'users', user.uid);
+        
+        // Format the data for Firestore
+        const dataToSave = {
           stage: 'ADMITTED',
           preferences: {
             ...formData,
             arrivalDate: formData.arrivalDate.toISOString(),
           },
           updatedAt: new Date(),
-        }, { merge: true });
+        };
+        
+        // Check if user document exists
+        const userDoc = await getDoc(userRef);
+        
+        if (!userDoc.exists()) {
+          console.log('User document does not exist - creating new document');
+          await setDoc(userRef, {
+            id: user.uid,
+            ...dataToSave,
+            createdAt: new Date(),
+          });
+        } else {
+          // Update existing document
+          await updateDoc(userRef, dataToSave);
+        }
+        
+        // Log activity for ML training
+        await logUserActivity(user.uid, 'feature_use', {
+          feature: 'preferences_saved',
+          stage: 'ADMITTED',
+          timestamp: new Date()
+        });
+        
+        console.log('Preferences saved successfully to Firestore');
+        
+        // Navigate directly to admitted dashboard
+        router.push('/(admitted)');
+        return;
+      } else if (storedUserId) {
+        // User has a stored ID but not authenticated with Firebase
+        console.log('Found stored user ID, attempting to save to Firestore:', storedUserId);
+        
+        try {
+          const userRef = doc(db, 'users', storedUserId);
+          
+          // Format the data for Firestore
+          const dataToSave = {
+            stage: 'ADMITTED',
+            preferences: {
+              ...formData,
+              arrivalDate: formData.arrivalDate.toISOString(),
+            },
+            updatedAt: new Date(),
+          };
+          
+          // Attempt to update the document
+          await updateDoc(userRef, dataToSave);
+          console.log('Preferences saved to Firestore using stored ID');
+        } catch (firestoreError) {
+          console.error('Error saving to Firestore with stored ID:', firestoreError);
+          // Continue anyway, since we already saved to AsyncStorage
+        }
+        
+        // Navigate to admitted dashboard
+        router.push('/(admitted)');
+        return;
       }
-      router.replace('/(admitted)');
+      
+      // If we get here, the user is not authenticated at all
+      console.log('No authentication found, showing login prompt');
+      Alert.alert(
+        'Authentication Required',
+        'Your preferences have been saved locally. Would you like to create an account to sync your data across devices?',
+        [
+          { 
+            text: 'Create Account', 
+            onPress: () => router.push('/login')
+          },
+          {
+            text: 'Continue Without Account',
+            onPress: () => router.push('/(admitted)')
+          }
+        ]
+      );
     } catch (error) {
-      console.error('Error:', error);
-      router.replace('/(admitted)');
+      console.error('Error saving preferences:', error);
+      Alert.alert(
+        'Error',
+        'Failed to save your preferences. Please try again.',
+        [{ text: 'OK' }]
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -150,28 +392,52 @@ export default function AdmittedQuestionsScreen() {
     </TouchableOpacity>
   );
 
-  const toggleCommunity = (community: string) => {
-    if (formData.selectedCommunities.includes(community)) {
-      setFormData({ ...formData, selectedCommunities: formData.selectedCommunities.filter((c) => c !== community) });
+  const toggleCommunity = (community: CommunityPreference) => {
+    setFormData(prev => {
+      if (prev.selectedCommunities.includes(community)) {
+        return {
+          ...prev,
+          selectedCommunities: prev.selectedCommunities.filter(c => c !== community)
+        };
     } else {
-      setFormData({ ...formData, selectedCommunities: [...formData.selectedCommunities, community] });
+        return {
+          ...prev,
+          selectedCommunities: [...prev.selectedCommunities, community]
+        };
     }
+    });
   };
 
-  const toggleHousing = (housing: string) => {
-    if (formData.selectedHousing.includes(housing)) {
-      setFormData({ ...formData, selectedHousing: formData.selectedHousing.filter((h) => h !== housing) });
+  const toggleHousing = (housing: HousingPreference) => {
+    setFormData(prev => {
+      if (prev.selectedHousing.includes(housing)) {
+        return {
+          ...prev,
+          selectedHousing: prev.selectedHousing.filter(h => h !== housing)
+        };
     } else {
-      setFormData({ ...formData, selectedHousing: [...formData.selectedHousing, housing] });
+        return {
+          ...prev,
+          selectedHousing: [...prev.selectedHousing, housing]
+        };
     }
+    });
   };
 
-  const toggleClubInterest = (clubType: string) => {
-    if (formData.selectedClubInterests.includes(clubType)) {
-      setFormData({ ...formData, selectedClubInterests: formData.selectedClubInterests.filter((c) => c !== clubType) });
+  const toggleClubInterest = (clubType: ClubInterest) => {
+    setFormData(prev => {
+      if (prev.selectedClubInterests.includes(clubType)) {
+        return {
+          ...prev,
+          selectedClubInterests: prev.selectedClubInterests.filter(c => c !== clubType)
+        };
     } else {
-      setFormData({ ...formData, selectedClubInterests: [...formData.selectedClubInterests, clubType] });
+        return {
+          ...prev,
+          selectedClubInterests: [...prev.selectedClubInterests, clubType]
+        };
     }
+    });
   };
 
   return (
@@ -198,12 +464,11 @@ export default function AdmittedQuestionsScreen() {
         <View style={styles.formGroup}>
           <Text style={styles.sectionTitle}>When will you arrive?</Text>
           <TouchableOpacity
-            style={styles.dateButton}
+            style={styles.dateInput} 
             onPress={() => setShowDatePicker(true)}
           >
-            <Ionicons name="calendar-outline" size={24} color={colors.primary} style={styles.dateIcon} />
-            <Text style={styles.dateButtonText}>
-              {formData.arrivalDate.toLocaleDateString('en-US', {
+            <Text style={styles.dateInputText}>
+              {formData.arrivalDate.toLocaleDateString(undefined, {
                 month: 'long',
                 day: 'numeric',
                 year: 'numeric'
@@ -212,19 +477,33 @@ export default function AdmittedQuestionsScreen() {
             <Ionicons name="chevron-forward" size={24} color={colors.gray400} />
           </TouchableOpacity>
           {showDatePicker && (
+            Platform.OS === 'ios' ? (
             <DateTimePicker
               value={formData.arrivalDate}
               mode="date"
-              display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                display="inline"
               minimumDate={new Date()}
               onChange={(event, selectedDate) => {
-                setShowDatePicker(Platform.OS === 'ios');
                 if (selectedDate) {
-                  setFormData({ ...formData, arrivalDate: selectedDate });
+                    setFormData(prev => ({ ...prev, arrivalDate: selectedDate }));
                 }
               }}
               style={styles.datePicker}
             />
+            ) : (
+              <DateTimePicker
+                value={formData.arrivalDate}
+                mode="date"
+                display="default"
+                minimumDate={new Date()}
+                onChange={(event, selectedDate) => {
+                  setShowDatePicker(false);
+                  if (selectedDate) {
+                    setFormData(prev => ({ ...prev, arrivalDate: selectedDate }));
+                  }
+                }}
+              />
+            )
           )}
         </View>
 
@@ -237,7 +516,7 @@ export default function AdmittedQuestionsScreen() {
             maximumValue={3000}
             step={100}
             value={formData.monthlyBudget}
-            onValueChange={(value: number) => setFormData({ ...formData, monthlyBudget: value })}
+            onValueChange={(value: number) => setFormData(prev => ({ ...prev, monthlyBudget: value }))}
             minimumTrackTintColor={colors.primary}
             maximumTrackTintColor={colors.gray200}
           />
@@ -298,7 +577,7 @@ export default function AdmittedQuestionsScreen() {
           <SwitchOption
             label="Bridge Buddy / Mentorship"
             value={formData.wantsBridgeBuddy}
-            onChange={(value) => setFormData({ ...formData, wantsBridgeBuddy: value })}
+            onChange={(value) => setFormData(prev => ({ ...prev, wantsBridgeBuddy: value }))}
             icon="people-circle-outline"
           />
           {formData.wantsBridgeBuddy && (
@@ -311,7 +590,7 @@ export default function AdmittedQuestionsScreen() {
           <SwitchOption
             label="Student Organizations Preview"
             value={formData.interestedInClubs}
-            onChange={(value) => setFormData({ ...formData, interestedInClubs: value })}
+            onChange={(value) => setFormData(prev => ({ ...prev, interestedInClubs: value }))}
             icon="people-outline"
           />
           {formData.interestedInClubs && (
@@ -330,12 +609,7 @@ export default function AdmittedQuestionsScreen() {
                   key={clubType}
                   label={clubType}
                   checked={formData.selectedClubInterests.includes(clubType)}
-                  onToggle={() => {
-                    const newInterests = formData.selectedClubInterests.includes(clubType)
-                      ? formData.selectedClubInterests.filter(c => c !== clubType)
-                      : [...formData.selectedClubInterests, clubType];
-                    setFormData({ ...formData, selectedClubInterests: newInterests });
-                  }}
+                  onToggle={() => toggleClubInterest(clubType)}
                 />
               ))}
               <Text style={styles.infoText}>👉 Get sneak peeks and early information about student organizations</Text>
@@ -345,7 +619,7 @@ export default function AdmittedQuestionsScreen() {
           <SwitchOption
             label="Connect with Indian students"
             value={formData.meetIndianStudents}
-            onChange={(value) => setFormData({ ...formData, meetIndianStudents: value })}
+            onChange={(value) => setFormData(prev => ({ ...prev, meetIndianStudents: value }))}
             icon="people-outline"
           />
           {formData.meetIndianStudents && (
@@ -365,7 +639,7 @@ export default function AdmittedQuestionsScreen() {
           <SwitchOption
             label="Help finding roommates"
             value={formData.wantRoommateHelp}
-            onChange={(value) => setFormData({ ...formData, wantRoommateHelp: value })}
+            onChange={(value) => setFormData(prev => ({ ...prev, wantRoommateHelp: value }))}
             icon="home-outline"
           />
           {formData.wantRoommateHelp && (
@@ -385,19 +659,28 @@ export default function AdmittedQuestionsScreen() {
           <SwitchOption
             label="On-campus job interest"
             value={formData.wantsOnCampusJob}
-            onChange={(value) => setFormData({ ...formData, wantsOnCampusJob: value })}
+            onChange={(value) => setFormData(prev => ({ ...prev, wantsOnCampusJob: value }))}
             icon="briefcase-outline"
           />
           <SwitchOption
             label="Academic guidance"
             value={formData.wantsAcademicHelp}
-            onChange={(value) => setFormData({ ...formData, wantsAcademicHelp: value })}
+            onChange={(value) => setFormData(prev => ({ ...prev, wantsAcademicHelp: value }))}
             icon="school-outline"
           />
           
         </View>
-        <TouchableOpacity style={styles.submitButton} onPress={handleSave}>
-          <Text style={styles.submitButtonText}>Continue</Text>
+        <TouchableOpacity 
+          style={[
+            styles.submitButton,
+            isSaving && styles.submitButtonDisabled
+          ]} 
+          onPress={handleSave}
+          disabled={isSaving}
+        >
+          <Text style={styles.submitButtonText}>
+            {isSaving ? 'Saving...' : 'Continue'}
+          </Text>
           <Ionicons name="arrow-forward-outline" size={20} color={colors.white} style={styles.submitIcon} />
         </TouchableOpacity>
       </ScrollView>
@@ -456,27 +739,31 @@ const styles = StyleSheet.create({
     color: colors.gray600,
     marginBottom: spacing.md,
   },
-  dateButton: {
+  dateInput: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.white,
-    padding: spacing.lg,
-    borderRadius: 16,
+    borderRadius: 8,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    marginTop: spacing.sm,
+    marginBottom: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.gray200,
     ...shadows.sm,
   },
-  dateIcon: {
-    marginRight: spacing.md,
-  },
-  dateButtonText: {
+  dateInputText: {
     flex: 1,
     fontSize: 17,
     color: colors.gray900,
   },
   datePicker: {
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
+    marginBottom: spacing.lg,
     backgroundColor: colors.white,
-    borderRadius: 16,
-    ...shadows.sm,
+    borderRadius: 8,
+    overflow: 'hidden',
+    width: '100%',
   },
   optionsGrid: {
     flexDirection: 'row',
@@ -620,5 +907,19 @@ const styles = StyleSheet.create({
   infoText: {
     fontSize: 14,
     color: colors.gray600,
+  },
+  submitButtonDisabled: {
+    backgroundColor: colors.gray400,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#666',
   },
 }); 

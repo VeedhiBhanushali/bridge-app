@@ -21,6 +21,7 @@ import { colors, spacing, shadows } from '@/lib/theme';
 import Text from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const { width } = Dimensions.get('window');
 
@@ -56,9 +57,17 @@ const challenges = [
 export default function ApplyingQuestionsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    country: string;
+    degreeType: 'UG' | 'MS';
+    major: string;
+    moveDate: Date;
+    selectedChallenges: string[];
+    checklistStyle: string;
+    facingChallenges: boolean;
+  }>({
     country: '',
-    degreeType: 'MS',
+    degreeType: 'UG',
     major: '',
     moveDate: new Date(),
     selectedChallenges: [] as string[],
@@ -73,22 +82,32 @@ export default function ApplyingQuestionsScreen() {
       console.log('Saving form data:', formData);
       console.log('Current user:', user);
       
-      // For testing purposes, allow saving even if user is null
-      // This lets us test the functionality in Expo Go
-      const testUserId = 'test-user-123';
-      const actualUserId = user?.uid || testUserId;
+      // First save preferences to AsyncStorage for persistence
+      const prefsToStore = {
+        ...formData,
+        moveDate: formData.moveDate.toISOString(),
+      };
+      
+      await AsyncStorage.setItem('applyingPreferences', JSON.stringify(prefsToStore));
+      await AsyncStorage.setItem('selectedStage', 'APPLYING');
+      console.log('Preferences saved to AsyncStorage');
+      
+      // Only proceed with Firestore if we have a real user
+      if (!user) {
+        console.error('No authenticated user found');
+        router.replace('/login');
+        return;
+      }
       
       // Save to user-specific document
       const userData = {
-        id: actualUserId,
-        email: user?.email || 'test@example.com',
-        name: user?.displayName || 'Test User',
+        id: user.uid,
+        email: user.email,
+        name: user.displayName || 'New User',
         stage: 'APPLYING',
         preferences: {
           ...formData,
-          degreeType: formData.degreeType === 'UG' ? 'UG' : 
-                     formData.degreeType === 'MS' ? 'MS' : 
-                     formData.degreeType === 'PhD' ? 'PhD' : 'MS',
+          degreeType: formData.degreeType, // No need to transform, we've already validated
           moveDate: formData.moveDate.toISOString(),
         },
         updatedAt: new Date(),
@@ -101,21 +120,11 @@ export default function ApplyingQuestionsScreen() {
       };
       
       console.log('Saving user data:', userData);
-      console.log('Saving to UID:', actualUserId);
+      console.log('Saving to UID:', user.uid);
       
       // Save to Firestore
-      await setDoc(doc(db, 'users', actualUserId), userData);
+      await setDoc(doc(db, 'users', user.uid), userData);
       console.log('User data saved successfully');
-      
-      // Save the current user ID to AsyncStorage
-      try {
-        // Import AsyncStorage
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-        await AsyncStorage.setItem('currentUserId', actualUserId);
-        console.log('Saved user ID to AsyncStorage:', actualUserId);
-      } catch (asyncError) {
-        console.error('Error saving to AsyncStorage:', asyncError);
-      }
       
       // Wait before navigation
       setTimeout(() => {
@@ -138,12 +147,17 @@ export default function ApplyingQuestionsScreen() {
   };
 
   const handleDegreeTypeSelect = (type: string) => {
-    const normalizedType = type === 'UG' ? 'UG' : 
-                         type === 'MS' ? 'MS' : 
-                         type === 'PhD' ? 'PhD' : 'MS';
+    // Validate that type is one of the allowed values
+    if (type !== 'UG' && type !== 'MS') {
+      console.error('Invalid degree type selected:', type);
+      return;
+    }
     
-    console.log('Selected degree type:', normalizedType); // Debug log
-    setFormData({ ...formData, degreeType: normalizedType });
+    // Type is now guaranteed to be either 'UG' or 'MS'
+    const degreeType = type as 'UG' | 'MS';
+    
+    console.log('Selected degree type:', degreeType); 
+    setFormData({ ...formData, degreeType });
   };
 
   const renderCountryPicker = () => {

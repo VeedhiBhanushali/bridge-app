@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,23 +6,30 @@ import {
   TouchableOpacity,
   SafeAreaView,
   Image,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '@/lib/auth';
+import { logUserActivity, db, updateUserProfile } from '@/lib/firebase';
+import { doc, updateDoc, getDoc, setDoc } from 'firebase/firestore';
+
+// Define the StudentStage type
+export type StudentStage = 'APPLYING' | 'ADMITTED' | 'STUDYING';
 
 const stages = [
   {
-    id: 'APPLYING',
+    id: 'APPLYING' as StudentStage,
     title: "I'm applying to schools",
     description: 'Get help with applications, tests, and visa process',
   },
   {
-    id: 'ADMITTED',
-    title: "I've been admitted",
-    description: 'Prepare for your move and connect with future classmates',
+    id: 'ADMITTED' as StudentStage,
+    title: "I'm admitted and preparing for my future",
+    description: 'Prepare for moving to and living in the US',
   },
   {
-    id: 'STUDYING',
+    id: 'STUDYING' as StudentStage,
     title: "I'm studying in the U.S.",
     description: 'Navigate campus life and build your career',
   },
@@ -30,20 +37,142 @@ const stages = [
 
 export default function StageScreen() {
   const router = useRouter();
-  const [selectedStage, setSelectedStage] = useState('');
+  const [selectedStage, setSelectedStage] = useState<StudentStage | ''>('');
+  const [isSaving, setIsSaving] = useState(false);
+  const { user, hasStoredUser, storedUserId } = useAuth();
+
+  // On mount, immediately try to load any saved stage from AsyncStorage
+  useEffect(() => {
+    const loadSavedStage = async () => {
+      try {
+        console.log('Loading saved stage from AsyncStorage');
+        const savedStage = await AsyncStorage.getItem('selectedStage');
+        if (savedStage && (savedStage === 'APPLYING' || savedStage === 'ADMITTED' || savedStage === 'STUDYING')) {
+          console.log('Found saved stage in AsyncStorage:', savedStage);
+          setSelectedStage(savedStage as StudentStage);
+        }
+      } catch (err) {
+        console.error('Error loading saved stage:', err);
+      }
+    };
+    
+    loadSavedStage();
+  }, []);
+
+  // If user is authenticated, try to get their stage from Firestore
+  useEffect(() => {
+    const loadUserStage = async () => {
+      if (user) {
+        try {
+          const userRef = doc(db, 'users', user.uid);
+          const userDoc = await getDoc(userRef);
+          
+          if (userDoc.exists() && userDoc.data().stage) {
+            const userStage = userDoc.data().stage;
+            console.log('Found user stage in Firestore:', userStage);
+            setSelectedStage(userStage as StudentStage);
+          }
+        } catch (err) {
+          console.error('Error getting user stage from Firestore:', err);
+        }
+      }
+    };
+    
+    loadUserStage();
+  }, [user]);
+
+  const handleStageSelect = (stageId: StudentStage) => {
+    setSelectedStage(stageId);
+    
+    // Log the stage selection for ML training if user is authenticated
+    if (user) {
+      logUserActivity(user.uid, 'quiz_response', {
+        quizId: 'stage_selection',
+        response: stageId,
+        timestamp: new Date()
+      });
+    }
+    
+    // Always store stage selection in AsyncStorage, even if not logged in yet
+    AsyncStorage.setItem('selectedStage', stageId)
+      .then(() => console.log(`Saved stage ${stageId} to AsyncStorage`))
+      .catch(err => console.error('Error saving stage to AsyncStorage:', err));
+  };
 
   const handleContinue = async () => {
-    if (selectedStage === 'APPLYING') {
-      router.push('/(quiz)/applying-questions');
-    } else if (selectedStage === 'ADMITTED' || selectedStage === 'STUDYING') {
-      // Store the selected stage for later use
-      try {
-        await AsyncStorage.setItem('selectedStage', selectedStage);
-        // First go through onboarding
-        router.push('/onboarding');
-      } catch (error) {
-        console.error('Error saving stage:', error);
+    if (!selectedStage) return;
+    
+    try {
+      setIsSaving(true);
+      
+      // Always store the selected stage in AsyncStorage regardless of auth state
+      await AsyncStorage.setItem('selectedStage', selectedStage);
+      console.log(`Stage saved to AsyncStorage: ${selectedStage}`);
+      
+      // Make sure the stage selection is immediately reflected in our application state
+      // This is important because other components like index.tsx will check for this value
+      
+      // Determine the next screen based on stage
+      let nextScreen: string;
+      if (selectedStage === 'APPLYING') {
+        nextScreen = '/(quiz)/applying-questions';
+      } else if (selectedStage === 'ADMITTED') {
+        nextScreen = '/onboarding';
+      } else if (selectedStage === 'STUDYING') {
+        nextScreen = '/onboarding';
+      } else {
+        throw new Error('Invalid stage selected');
       }
+      
+      // If user is authenticated, update Firestore
+      if (user) {
+        console.log('User is authenticated - updating Firestore');
+        // Log the continue action for ML training
+        await logUserActivity(user.uid, 'feature_use', {
+          feature: 'stage_selection_continue',
+          selectedStage,
+          timestamp: new Date()
+        });
+        
+        try {
+          const userRef = doc(db, 'users', user.uid);
+          const userDoc = await getDoc(userRef);
+          
+          if (!userDoc.exists()) {
+            console.log(`User document doesn't exist for ${user.uid}, creating it`);
+            // Create basic user document if it doesn't exist
+            await setDoc(userRef, {
+              id: user.uid,
+              stage: selectedStage as StudentStage,
+              createdAt: new Date(),
+              updatedAt: new Date()
+            });
+          } else {
+            console.log(`Updating user ${user.uid} stage to ${selectedStage} in Firestore`);
+            await updateDoc(userRef, {
+              stage: selectedStage as StudentStage,
+              updatedAt: new Date()
+            });
+          }
+        } catch (error) {
+          console.error('Error updating user stage in Firestore:', error);
+          // Continue navigation even if Firestore update fails
+        }
+      } else if (hasStoredUser && storedUserId) {
+        // We have a stored user ID but no active Firebase user
+        console.log('Found stored user ID but no active Firebase user - continuing with local stage');
+      } else {
+        // No authentication at all - inform user but continue
+        console.log('No authentication found - continuing with local stage only');
+      }
+      
+      // Navigate to the next screen regardless of authentication status
+      router.push(nextScreen);
+    } catch (error) {
+      console.error('Error in handleContinue:', error);
+      Alert.alert('Error', 'Failed to save your selection. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -67,7 +196,7 @@ export default function StageScreen() {
                 styles.stageButton,
                 selectedStage === stage.id && styles.selectedStage,
               ]}
-              onPress={() => setSelectedStage(stage.id)}
+              onPress={() => handleStageSelect(stage.id)}
             >
               <View style={[
                 styles.radioOuter,
@@ -88,10 +217,16 @@ export default function StageScreen() {
         </View>
 
         <TouchableOpacity
-          style={styles.continueButton}
+          style={[
+            styles.continueButton,
+            (!selectedStage || isSaving) && styles.continueButtonDisabled
+          ]}
           onPress={handleContinue}
+          disabled={!selectedStage || isSaving}
         >
-          <Text style={styles.continueButtonText}>Continue</Text>
+          <Text style={styles.continueButtonText}>
+            {isSaving ? 'Saving...' : 'Continue'}
+          </Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -187,5 +322,8 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 18,
     fontWeight: '600',
+  },
+  continueButtonDisabled: {
+    backgroundColor: '#ccc',
   },
 }); 

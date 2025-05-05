@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
@@ -16,17 +16,19 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
-import { doc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { db, logUserActivity } from '@/lib/firebase';
 import { Ionicons } from '@expo/vector-icons';
 import Text from '@/components/ui/Text';
 import { colors, spacing } from '@/lib/theme';
 import * as Haptics from 'expo-haptics';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function StudyingQuestionsScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, hasStoredUser, storedUserId } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({
     careerDirection: 'Software Engineering',
     lookingForEmployment: false,
@@ -67,29 +69,176 @@ export default function StudyingQuestionsScreen() {
     },
   });
 
-  const handleSave = async () => {
-    try {
-      setIsLoading(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-      if (user?.uid) {
-        await setDoc(doc(db, 'users', user.uid), {
-          ...formData,
-          updatedAt: new Date().toISOString(),
-          flow: 'studying',
-        }, { merge: true });
+  // Log authentication state when component mounts
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        console.log('StudyingQuestions - Current auth state:', {
+          firebaseUser: user ? user.uid : 'null',
+          hasStoredUser,
+          storedUserId: await AsyncStorage.getItem('currentUserId') || 'null'
+        });
+      } catch (error) {
+        console.error('Error checking auth status:', error);
       }
+    };
+    
+    checkAuth();
+  }, [user, hasStoredUser, storedUserId]);
+  
+  // Load any existing preferences on mount
+  useEffect(() => {
+    loadExistingPreferences();
+  }, [user]);
 
-      router.push('/(studying)');
-    } catch (error) {
-      console.error('Error saving data:', error);
+  // Helper to load existing preferences - defined outside useEffect
+  const loadExistingPreferences = async () => {
+    // Try to load from AsyncStorage first for quick display
+    try {
+      const savedPrefsJson = await AsyncStorage.getItem('studyingPreferences');
+      if (savedPrefsJson) {
+        const savedPrefs = JSON.parse(savedPrefsJson);
+        console.log('Found saved studying preferences in AsyncStorage');
+        setFormData(prev => ({ ...prev, ...savedPrefs }));
+      }
+    } catch (err) {
+      console.error('Error loading preferences from AsyncStorage:', err);
+    }
+    
+    // If we have a Firebase user, try to load from Firestore
+    if (user) {
+      try {
+        const userRef = doc(db, 'users', user.uid);
+        const userDoc = await getDoc(userRef);
+        
+        if (userDoc.exists() && userDoc.data().preferences) {
+          const firestorePrefs = userDoc.data().preferences;
+          console.log('Found user preferences in Firestore');
+          setFormData(prev => ({ ...prev, ...firestorePrefs }));
+        }
+      } catch (error) {
+        console.error('Error loading preferences from Firestore:', error);
+      }
+    }
+  };
+
+  // Handle save button press
+  const handleSave = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    
+    try {
+      // Trigger haptic feedback
+      if (Platform.OS === 'ios') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      
+      // Always save to AsyncStorage first for local persistence
+      try {
+        await AsyncStorage.setItem('studyingPreferences', JSON.stringify(formData));
+        await AsyncStorage.setItem('selectedStage', 'STUDYING');
+        await AsyncStorage.setItem('studyingQuizCompleted', 'true');
+        console.log('Preferences saved to AsyncStorage');
+      } catch (error) {
+        console.error('Error saving to AsyncStorage:', error);
+      }
+      
+      // Get stored user ID
+      const storedUserId = await AsyncStorage.getItem('currentUserId');
+      
+      // First check if user is already authenticated with Firebase
+      if (user) {
+        console.log('User is authenticated with Firebase, saving to Firestore');
+        
+        // User is authenticated - save to Firestore
+        const userRef = doc(db, 'users', user.uid);
+        
+        // Format the data for Firestore
+        const dataToSave = {
+          stage: 'STUDYING',
+          preferences: formData,
+          updatedAt: new Date(),
+        };
+        
+        // Check if user document exists
+        const userDoc = await getDoc(userRef);
+        
+        if (!userDoc.exists()) {
+          console.log('User document does not exist - creating new document');
+          await setDoc(userRef, {
+            id: user.uid,
+            ...dataToSave,
+            createdAt: new Date(),
+          });
+        } else {
+          // Update existing document
+          await updateDoc(userRef, dataToSave);
+        }
+        
+        // Log activity for ML training
+        await logUserActivity(user.uid, 'feature_use', {
+          feature: 'preferences_saved',
+          stage: 'STUDYING',
+          timestamp: new Date()
+        });
+        
+        console.log('Preferences saved successfully to Firestore');
+        
+        // Navigate directly to studying dashboard
+        router.push('/(studying)');
+        return;
+      } else if (storedUserId) {
+        // User has a stored ID but not authenticated with Firebase
+        console.log('Found stored user ID, attempting to save to Firestore:', storedUserId);
+        
+        try {
+          const userRef = doc(db, 'users', storedUserId);
+          
+          // Format the data for Firestore
+          const dataToSave = {
+            stage: 'STUDYING',
+            preferences: formData,
+            updatedAt: new Date(),
+          };
+          
+          // Attempt to update the document
+          await updateDoc(userRef, dataToSave);
+          console.log('Preferences saved to Firestore using stored ID');
+        } catch (firestoreError) {
+          console.error('Error saving to Firestore with stored ID:', firestoreError);
+          // Continue anyway, since we already saved to AsyncStorage
+        }
+        
+        // Navigate to studying dashboard
+        router.push('/(studying)');
+        return;
+      }
+      
+      // If we get here, the user is not authenticated at all
+      console.log('No authentication found, showing login prompt');
       Alert.alert(
-        "Error",
-        "There was a problem saving your preferences. Please try again.",
-        [{ text: "OK" }]
+        'Authentication Required',
+        'Your preferences have been saved locally. Would you like to create an account to sync your data across devices?',
+        [
+          { 
+            text: 'Create Account', 
+            onPress: () => router.push('/login')
+          },
+          {
+            text: 'Continue Without Account',
+            onPress: () => router.push('/(studying)')
+          }
+        ]
+      );
+    } catch (error) {
+      console.error('Error saving preferences:', error);
+      Alert.alert(
+        'Error',
+        'Failed to save your preferences. Please try again.',
+        [{ text: 'OK' }]
       );
     } finally {
-      setIsLoading(false);
+      setIsSaving(false);
     }
   };
 

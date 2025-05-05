@@ -26,6 +26,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, Rect, Mask } from 'react-native-svg';
 import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
 import { useEvents, formatEventDate, formatEventTime } from '@/lib/hooks/useEvents';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { UserProfile } from '@/types/profile';
 
 const TABS = ['Personal', 'Career'] as const;
 
@@ -289,6 +293,7 @@ export default function StudyingHome() {
   const [highlightedElement, setHighlightedElement] = useState('');
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   
   // Move the useEvents hook here at the top level
   const { events: upcomingEvents, loading: eventsLoading } = useEvents({ 
@@ -296,6 +301,64 @@ export default function StudyingHome() {
     upcoming: true,
     type: 'Technical'
   });
+
+  // Fetch user profile from Firestore and verify stage
+  useEffect(() => {
+    const fetchAndVerifyUserProfile = async () => {
+      if (!user?.uid) {
+        // Try to get userId from AsyncStorage if not available from auth
+        const storedUserId = await AsyncStorage.getItem('currentUserId');
+        if (!storedUserId) {
+          console.log('No user ID found, cannot verify profile');
+          setIsLoadingProfile(false);
+          return;
+        }
+        
+        try {
+          // Fetch profile from Firestore
+          console.log('Verifying user stage from Firestore for:', storedUserId);
+          const userDocRef = doc(db, 'users', storedUserId);
+          const userDoc = await getDoc(userDocRef);
+          
+          if (userDoc.exists()) {
+            const userData = userDoc.data() as UserProfile;
+            console.log('User profile stage from Firestore:', userData.stage);
+            
+            // Check if user should be in a different stage
+            if (userData.stage === 'ADMITTED') {
+              console.log('User is in ADMITTED stage but viewing STUDYING homepage');
+              // Update AsyncStorage with the correct stage
+              await AsyncStorage.setItem('selectedStage', 'ADMITTED');
+              
+              // Redirect to correct homepage
+              setTimeout(() => {
+                console.log('Redirecting to ADMITTED homepage');
+                router.replace('/(admitted)');
+              }, 500);
+              return;
+            } else if (userData.stage === 'APPLYING') {
+              console.log('User is in APPLYING stage but viewing STUDYING homepage');
+              // Update AsyncStorage with the correct stage
+              await AsyncStorage.setItem('selectedStage', 'APPLYING');
+              
+              // Redirect to correct homepage
+              setTimeout(() => {
+                console.log('Redirecting to APPLYING homepage');
+                router.replace('/(applying)');
+              }, 500);
+              return;
+            }
+          }
+        } catch (error) {
+          console.error('Error verifying user profile:', error);
+        }
+      }
+      
+      setIsLoadingProfile(false);
+    };
+    
+    fetchAndVerifyUserProfile();
+  }, [user?.uid, router]);
 
   // Check tutorial status
   useEffect(() => {

@@ -17,9 +17,10 @@ import {
   Timestamp,
   deleteDoc,
   limit,
-  documentId
+  documentId,
+  increment
 } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
+import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -53,8 +54,71 @@ const app = initializeApp(firebaseConfig);
 // Initialize Firestore
 export const db = getFirestore(app);
 
-// Initialize Firebase Auth
-export const auth = getAuth(app);
+// Initialize Auth with manual persistence
+console.log('Initializing Firebase Auth with manual persistence');
+const auth = getAuth(app);
+
+// Set up auth state listener to ensure persistence via AsyncStorage
+onAuthStateChanged(auth, async (user) => {
+  if (user) {
+    console.log('Firebase Auth state changed: User is signed in', user.uid);
+    
+    // Manually store auth data in AsyncStorage for persistence
+    try {
+      await AsyncStorage.setItem('currentUserId', user.uid);
+      await AsyncStorage.setItem('userData', JSON.stringify({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName
+      }));
+      console.log('✅ User data stored in AsyncStorage for persistence');
+      
+      // Also store auth tokens if available (helps with persistence)
+      try {
+        const token = await user.getIdToken();
+        await AsyncStorage.setItem('authToken', token);
+        console.log('Auth token stored in AsyncStorage');
+      } catch (tokenError) {
+        console.warn('Could not store auth token:', tokenError);
+      }
+    } catch (error) {
+      console.error('Error storing user data in AsyncStorage:', error);
+    }
+  } else {
+    console.log('Firebase Auth state changed: No user is signed in');
+    
+    // When user signs out, check if we should clear AsyncStorage
+    // If this is an intentional sign out (not just a Firebase auth state reset)
+    try {
+      const shouldClearStorage = await AsyncStorage.getItem('shouldClearAuthStorageOnSignOut');
+      const rememberedUser = await AsyncStorage.getItem('rememberMe');
+      const persistenceType = await AsyncStorage.getItem('authPersistence');
+      
+      console.log('Auth state changed to null with Remember Me:', rememberedUser, 
+                  'Persistence:', persistenceType, 
+                  'Should clear:', shouldClearStorage);
+      
+      if (shouldClearStorage === 'true') {
+        // Clear user data from AsyncStorage
+        await AsyncStorage.removeItem('currentUserId');
+        await AsyncStorage.removeItem('userData');
+        await AsyncStorage.removeItem('authToken');
+        await AsyncStorage.removeItem('shouldClearAuthStorageOnSignOut');
+        console.log('User data cleared from AsyncStorage on sign out');
+      } else if (rememberedUser === 'true' && persistenceType === 'PERSISTENT') {
+        // If Remember Me is enabled, keep the user data for faster sign-in next time
+        console.log('Firebase auth state is null but keeping user data for Remember Me');
+      } else {
+        console.log('Firebase auth state is null but keeping AsyncStorage data for offline use');
+      }
+    } catch (error) {
+      console.error('Error handling AsyncStorage on sign out:', error);
+    }
+  }
+});
+
+// Export auth
+export { auth };
 
 // Initialize storage
 export const storage = getStorage(app);
@@ -103,28 +167,128 @@ export const initializeUserProfile = async (
   name: string
 ) => {
   try {
+    console.log('Initializing user profile with userId:', userId);
+    
+    // Check if CHECKLIST_ITEMS is properly defined
+    let initialProfileCompletion: ProfileCompletion = {};
+    
+  try {
     // Convert checklist items array to object format
-    const initialProfileCompletion: ProfileCompletion = {
+      initialProfileCompletion = {
       APPLYING: Object.fromEntries(
-        CHECKLIST_ITEMS.APPLYING.map((item: ChecklistItem) => [item.id, { ...item }])
+          (CHECKLIST_ITEMS.APPLYING || []).map((item: ChecklistItem) => [item.id, { ...item }])
       ),
       ADMITTED: Object.fromEntries(
-        CHECKLIST_ITEMS.ADMITTED.map((item: ChecklistItem) => [item.id, { ...item }])
+          (CHECKLIST_ITEMS.ADMITTED || []).map((item: ChecklistItem) => [item.id, { ...item }])
       ),
       STUDYING: Object.fromEntries(
-        CHECKLIST_ITEMS.STUDYING.map((item: ChecklistItem) => [item.id, { ...item }])
+          (CHECKLIST_ITEMS.STUDYING || []).map((item: ChecklistItem) => [item.id, { ...item }])
       )
     };
+    } catch (checklistError) {
+      console.error('Error processing CHECKLIST_ITEMS:', checklistError);
+      // Provide a fallback empty structure
+      initialProfileCompletion = {
+        APPLYING: {},
+        ADMITTED: {},
+        STUDYING: {},
+        CPT: {}
+      };
+    }
+
+    // Get student info from AsyncStorage to populate the user profile
+    let degreeType: 'UG' | 'MS' = 'UG'; // Set a variable but we'll actually determine it from studentInfo
+    let major = '';
+    let college = '';
+    let department = '';
+    let interests: string[] = [];
+    
+    try {
+      const studentInfoStr = await AsyncStorage.getItem('studentInfo');
+      if (studentInfoStr) {
+        const studentInfo = JSON.parse(studentInfoStr);
+        
+        // Map degree level correctly based on student info
+        if (studentInfo.degreeLevel) {
+          if (studentInfo.degreeLevel === 'undergraduate') {
+            degreeType = 'UG';
+          } else if (studentInfo.degreeLevel === 'graduate') {
+            degreeType = 'MS';
+          }
+          // We don't have a PhD option in the app
+        }
+        
+        // Get other fields from studentInfo
+        major = studentInfo.major || '';
+        college = studentInfo.college || '';
+        department = studentInfo.department || '';
+        interests = studentInfo.interests || [];
+        
+        // Use the name from studentInfo if available
+        if (studentInfo.name) {
+          name = studentInfo.name;
+        }
+      } else {
+        // If no studentInfo, check if we have applying quiz data with degreeType
+        const applyingPrefsStr = await AsyncStorage.getItem('applyingPreferences');
+        if (applyingPrefsStr) {
+          const applyingPrefs = JSON.parse(applyingPrefsStr);
+          if (applyingPrefs.degreeType) {
+            // This should already be in the correct format (UG or MS)
+            degreeType = applyingPrefs.degreeType;
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Error getting student info from AsyncStorage:', error);
+    }
+
+    // Get the user's stage from AsyncStorage if it exists
+    let userStage: StudentStage = 'APPLYING'; // Default stage
+    try {
+      const savedStage = await AsyncStorage.getItem('selectedStage');
+      console.log('Found stage in AsyncStorage during profile initialization:', savedStage);
+      
+      if (savedStage === 'ADMITTED' || savedStage === 'STUDYING' || savedStage === 'CPT') {
+        userStage = savedStage as StudentStage;
+      }
+    } catch (error) {
+      console.error('Error checking for saved stage in AsyncStorage:', error);
+    }
 
     const userProfile: UserProfile = {
       id: userId,
       email,
       name,
-      stage: 'APPLYING',
-      profileCompletion: initialProfileCompletion
+      major,
+      interests,
+      stage: userStage, // Use the stage from AsyncStorage or default
+      profileCompletion: initialProfileCompletion,
+      college: college,
+      department: department,
+      preferences: {
+        degreeType,
+        discovery: {
+          showBridgeBuddy: true,
+          showStudentOrgs: true
+        }
+      }
     };
     
+    try {
+      // Add the original studentInfo object if it exists
+      const studentInfoStr = await AsyncStorage.getItem('studentInfo');
+      if (studentInfoStr) {
+        const studentInfo = JSON.parse(studentInfoStr);
+        userProfile.studentInfo = studentInfo;
+      }
+    } catch (error) {
+      console.error('Error adding studentInfo to user profile:', error);
+    }
+    
+    console.log('About to save user profile to Firestore with stage:', userStage);
     await setDoc(doc(db, 'users', userId), userProfile);
+    console.log('User profile saved to Firestore successfully');
     return userProfile;
   } catch (error) {
     console.error('Error initializing user profile:', error);
@@ -652,8 +816,32 @@ export const getUserDiscoveryPreferences = async (userId: string): Promise<Disco
     
     const userData = userDoc.data() as UserProfile;
     
-    // Check if user has discovery preferences
-    return userData.preferences?.discovery || null;
+    // Create a safe default discovery preferences object that matches the DiscoveryPreferences interface
+    const defaultPrefs: DiscoveryPreferences = {
+      favorites: [],
+      dietary: [],
+      grocery: [],
+      restaurant: [],
+      housing: [],
+      favoriteCategories: []
+    };
+    
+    // If user has no preferences at all, return the default
+    if (!userData.preferences) {
+      return defaultPrefs;
+    }
+    
+    // Return a safe object that matches the DiscoveryPreferences interface
+    return {
+      ...defaultPrefs,
+      // Include any existing properties from UserPreferences that match DiscoveryPreferences
+      favorites: userData.preferences.favorites || [],
+      dietary: userData.preferences.dietary || [],
+      grocery: userData.preferences.grocery || [],
+      restaurant: userData.preferences.restaurant || [],
+      housing: userData.preferences.housing || [],
+      favoriteCategories: userData.preferences.favoriteCategories || []
+    };
   } catch (error) {
     console.error('Error getting user discovery preferences:', error);
     return null;
@@ -718,7 +906,9 @@ export const getUserFavoriteDiscoveryItems = async (userId: string): Promise<Dis
     }
     
     const userData = userDoc.data() as UserProfile;
-    const favorites = userData.preferences?.discovery?.favorites || [];
+    
+    // Safely access the favorites array
+    const favorites = userData.preferences?.favorites || [];
     
     if (favorites.length === 0) {
       return [];
@@ -755,6 +945,185 @@ export const getUserFavoriteDiscoveryItems = async (userId: string): Promise<Dis
   } catch (error) {
     console.error('Error getting user favorite discovery items:', error);
     return [];
+  }
+};
+
+// ML Data Collection Functions
+
+/**
+ * Logs user activity for ML training purposes
+ * @param userId The user ID
+ * @param activityType The type of activity (e.g., 'quiz_completed', 'checklist_item', 'chat')
+ * @param data The activity data to log
+ */
+export const logUserActivity = async (
+  userId: string, 
+  activityType: 'quiz_response' | 'checklist_item' | 'chat' | 'page_view' | 'feature_use',
+  data: any
+): Promise<void> => {
+  try {
+    if (!userId) {
+      console.error('Cannot log activity: No user ID provided');
+      return;
+    }
+
+    // Create the activity log entry
+    const activityLog = {
+      userId,
+      activityType,
+      data,
+      timestamp: serverTimestamp()
+    };
+
+    // Store in user-specific activity collection
+    const userActivityRef = collection(db, 'users', userId, 'activity_logs');
+    await addDoc(userActivityRef, activityLog);
+    
+    // Also update relevant counters in the user profile
+    const userRef = doc(db, 'users', userId);
+    
+    // Different updates based on activity type
+    switch(activityType) {
+      case 'quiz_response':
+        await updateDoc(userRef, {
+          [`quizResponses.${data.quizId}`]: data.response,
+          lastQuizTimestamp: serverTimestamp()
+        });
+        break;
+      case 'checklist_item':
+        await updateDoc(userRef, {
+          [`checklistActivity.${data.itemId}`]: {
+            status: data.completed ? 'completed' : 'incomplete',
+            timestamp: serverTimestamp()
+          }
+        });
+        break;
+      case 'page_view':
+        // Update page view statistics
+        await updateDoc(userRef, {
+          [`appUsageStats.pageViews.${data.page}`]: increment(1),
+          lastActive: serverTimestamp()
+        });
+        break;
+      case 'feature_use':
+        // Track feature usage
+        await updateDoc(userRef, {
+          'appUsageStats.featuresUsed': arrayUnion(data.feature),
+          lastActive: serverTimestamp()
+        });
+        break;
+    }
+
+    console.log(`Activity logged successfully for user ${userId}: ${activityType}`);
+  } catch (error) {
+    console.error('Error logging user activity:', error);
+  }
+};
+
+/**
+ * Retrieves all activity logs for a specific user
+ * @param userId The user ID to get activity logs for
+ * @returns Array of activity logs
+ */
+export const getUserActivityLogs = async (userId: string): Promise<any[]> => {
+  try {
+    const activityRef = collection(db, 'users', userId, 'activity_logs');
+    const q = query(activityRef, orderBy('timestamp', 'desc'));
+    const snapshot = await getDocs(q);
+    
+    return snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    }));
+  } catch (error) {
+    console.error('Error getting user activity logs:', error);
+    return [];
+  }
+};
+
+/**
+ * Check if there is a remembered user in AsyncStorage
+ * This helps handle cases where the app is restarted and Firebase might not
+ * have initialized the user yet, but we have stored credentials
+ */
+export const checkForRememberedUser = async () => {
+  try {
+    // Check if Remember Me is enabled
+    const rememberedUser = await AsyncStorage.getItem('rememberMe');
+    
+    if (rememberedUser === 'true') {
+      // Check for stored user data
+      const currentUserId = await AsyncStorage.getItem('currentUserId');
+      const userDataStr = await AsyncStorage.getItem('userData');
+      const authToken = await AsyncStorage.getItem('authToken');
+      const persistenceType = await AsyncStorage.getItem('authPersistence');
+      
+      if (currentUserId && userDataStr) {
+        try {
+          const userData = JSON.parse(userDataStr);
+          console.log('Found remembered user:', userData.email);
+          
+          // Check Firestore for the user's current stage
+          try {
+            console.log('Verifying user stage in Firestore for remembered user');
+            const userDocRef = doc(db, 'users', currentUserId);
+            const userDoc = await getDoc(userDocRef);
+            
+            if (userDoc.exists()) {
+              const firestoreUserData = userDoc.data() as UserProfile;
+              const stageFromFirestore = firestoreUserData.stage;
+              console.log('Stage from Firestore for remembered user:', stageFromFirestore);
+              
+              // Update AsyncStorage with the current stage from Firestore
+              if (stageFromFirestore) {
+                await AsyncStorage.setItem('selectedStage', stageFromFirestore);
+                console.log('Updated AsyncStorage with current stage from Firestore:', stageFromFirestore);
+                
+                // Set appropriate flags based on the stage
+                if (stageFromFirestore === 'ADMITTED' || stageFromFirestore === 'STUDYING' || stageFromFirestore === 'CPT') {
+                  await AsyncStorage.setItem('admittedQuizCompleted', 'true');
+                }
+                
+                if (stageFromFirestore === 'STUDYING' || stageFromFirestore === 'CPT') {
+                  await AsyncStorage.setItem('studyingQuizCompleted', 'true');
+                }
+              }
+            }
+          } catch (firestoreError) {
+            console.error('Error checking Firestore for remembered user stage:', firestoreError);
+          }
+          
+          return {
+            userId: currentUserId,
+            userData,
+            authToken,
+            persistenceType,
+            isRemembered: true
+          };
+        } catch (error) {
+          console.error('Error parsing remembered user data:', error);
+        }
+      }
+    }
+    
+    // No remembered user or Remember Me is disabled
+    return {
+      userId: null,
+      userData: null,
+      authToken: null,
+      persistenceType: null,
+      isRemembered: false
+    };
+  } catch (error) {
+    console.error('Error checking for remembered user:', error);
+    return {
+      userId: null,
+      userData: null,
+      authToken: null,
+      persistenceType: null,
+      isRemembered: false,
+      error
+    };
   }
 };
 

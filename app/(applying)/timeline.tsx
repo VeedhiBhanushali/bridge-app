@@ -136,18 +136,10 @@ export default function Timeline() {
             return;
           }
           
-          // Create default profile after retries exhausted
-          console.log('Creating default profile after retries exhausted');
-          setUserProfile({
-            id: userId,
-            email: 'test@example.com',
-            name: 'Test User',
-            stage: 'APPLYING',
-            preferences: {
-              degreeType: 'MS' // Default to MS for consistency with useTimeline hook
-            }
-          });
-          setDebugInfo('Created default profile after failed retrieval');
+          // If no profile found after retries, redirect to login
+          console.log('No profile found after retries, redirecting to login');
+          setDebugInfo('No profile found. Please log in again.');
+          router.replace('/login');
           setIsLoading(false);
         }
       } catch (error) {
@@ -160,7 +152,7 @@ export default function Timeline() {
     if (userId) {
       fetchProfile();
     }
-  }, [userId, fetchProfileFromFirestore, retryCount]);
+  }, [userId, fetchProfileFromFirestore, retryCount, router]);
 
   // Use the timeline hook to get tasks based on user profile
   const tasks = useTimeline(userProfile);

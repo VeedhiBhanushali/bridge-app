@@ -132,17 +132,9 @@ export default function AdmittedTimeline() {
             return;
           }
           
-          // Create default profile after retries exhausted
-          console.log('Creating default profile after retries exhausted');
-          setUserProfile({
-            id: userId,
-            email: 'test@example.com',
-            name: 'Test User',
-            stage: 'ADMITTED',
-            preferences: {
-              degreeType: 'MS' // Default to MS
-            }
-          });
+          // If no profile found after retries, redirect to login
+          console.log('No profile found after retries, redirecting to login');
+          router.replace('/login');
           setIsLoading(false);
         }
       } catch (error) {
@@ -154,7 +146,7 @@ export default function AdmittedTimeline() {
     if (userId) {
       fetchProfile();
     }
-  }, [userId, fetchProfileFromFirestore, retryCount]);
+  }, [userId, fetchProfileFromFirestore, retryCount, router]);
 
   // Get the admitted tasks
   const tasks = TIMELINE_TASKS.ADMITTED;

@@ -12,10 +12,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { TIMELINE_TASKS } from '@/lib/timeline-data';
 import { Progress } from '@/components/ui/Progress';
+import { User } from 'firebase/auth';
 
 export default function StudyingTimeline() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user } = useAuth() as { user: User | null };
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [retryCount, setRetryCount] = useState(0);
@@ -39,11 +40,6 @@ export default function StudyingTimeline() {
             setUserId(storedUserId);
           } else {
             console.warn('No user ID found in AsyncStorage');
-            // If there's no user ID in storage, save the current user's ID to AsyncStorage
-            if (user?.uid) {
-              await AsyncStorage.setItem('currentUserId', user.uid);
-              console.log('Saved user ID to AsyncStorage:', user.uid);
-            }
           }
         } else {
           // User is authenticated, use their ID and save to AsyncStorage
@@ -141,17 +137,9 @@ export default function StudyingTimeline() {
             return;
           }
           
-          // Create default profile after retries exhausted
-          console.log('Creating default profile after retries exhausted');
-          setUserProfile({
-            id: userId,
-            email: 'test@example.com',
-            name: 'Test User',
-            stage: 'STUDYING',
-            preferences: {
-              degreeType: 'MS' // Default to MS
-            }
-          });
+          // If no profile found after retries, redirect to login
+          console.log('No profile found after retries, redirecting to login');
+          router.replace('/login');
           setIsLoading(false);
         }
       } catch (error) {
@@ -163,7 +151,7 @@ export default function StudyingTimeline() {
     if (userId) {
       fetchProfile();
     }
-  }, [userId, fetchProfileFromFirestore, retryCount]);
+  }, [userId, fetchProfileFromFirestore, retryCount, router]);
 
   // Get the studying tasks based on active tab
   const tasks = activeTab === 'Personal' ? TIMELINE_TASKS.STUDYING : TIMELINE_TASKS.STUDYING; // For now, use same tasks for both tabs

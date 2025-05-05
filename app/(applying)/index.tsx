@@ -247,6 +247,39 @@ export default function ApplyingHome() {
         if (profile) {
           setUserProfile(profile);
           
+          // IMPORTANT: Check if user is actually in the ADMITTED or STUDYING stage
+          // and redirect them to the correct homepage
+          if (profile.stage === 'ADMITTED') {
+            console.log('User is in the ADMITTED stage but viewing APPLYING homepage');
+            // Update AsyncStorage with the correct stage
+            await AsyncStorage.setItem('selectedStage', 'ADMITTED');
+            await AsyncStorage.setItem('admittedQuizCompleted', 'true');
+            await AsyncStorage.setItem('studentInfoCompleted', 'true');
+            await AsyncStorage.setItem('onboardingCompleted', 'true');
+            
+            // Redirect to the admitted homepage after a short delay
+            setTimeout(() => {
+              console.log('Redirecting to ADMITTED homepage');
+              router.replace('/(admitted)');
+            }, 500);
+            return;
+          } else if (profile.stage === 'STUDYING' || profile.stage === 'CPT') {
+            console.log('User is in the STUDYING/CPT stage but viewing APPLYING homepage');
+            // Update AsyncStorage with the correct stage
+            await AsyncStorage.setItem('selectedStage', profile.stage);
+            await AsyncStorage.setItem('studyingTutorialCompleted', 'true');
+            await AsyncStorage.setItem('admittedQuizCompleted', 'true');
+            await AsyncStorage.setItem('studentInfoCompleted', 'true');
+            await AsyncStorage.setItem('onboardingCompleted', 'true');
+            
+            // Redirect to the studying homepage after a short delay
+            setTimeout(() => {
+              console.log('Redirecting to STUDYING homepage');
+              router.replace('/(studying)');
+            }, 500);
+            return;
+          }
+          
           // Get the top 3 tasks based on degree type
           const tasks = profile.preferences?.degreeType === 'UG' 
             ? TIMELINE_TASKS.UG 

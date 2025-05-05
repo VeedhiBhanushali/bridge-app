@@ -26,16 +26,18 @@ export interface UserPreferences {
   moveDate?: string;
   selectedChallenges?: string[];
   checklistStyle?: string;
+  dietary?: string[];
+  grocery?: string[];
+  restaurant?: string[];
+  housing?: string[];
+  budget?: string | string[];
+  location?: string | string[];
+  quality?: string | string[];
+  favoriteCategories?: string[];
+  favorites?: string[];
   discovery?: {
-    dietary?: string[];  // vegetarian, halal, vegan, etc.
-    grocery?: string[];  // Indian, Mexican, Asian, etc.
-    restaurant?: string[]; // Budget, Fast-food, Fine-dining, etc.
-    housing?: string[];  // On-campus, Shared, Studio, etc.
-    budget?: string | string[]; // Budget preferences: Low, Medium, High
-    location?: string | string[]; // Location preferences: On Campus, Near Campus, etc.
-    quality?: string | string[]; // Quality preferences: High rated, etc.
-    favoriteCategories?: string[]; // Categories the user frequently visits
-    favorites?: string[]; // IDs of favorite items
+    showBridgeBuddy: boolean;
+    showStudentOrgs: boolean;
   };
 }
 
@@ -45,12 +47,15 @@ export interface UserProfile {
   email: string;
   major?: string;
   country?: string;
+  college?: string;
+  department?: string;
   stage: StudentStage;
   interests?: string[];
   careerGoals?: string[];
   bio?: string;
   profileCompletion?: ProfileCompletion;
   preferences?: UserPreferences;
+  studentInfo?: any; // Store the full student info object
 }
 
 export const CHECKLIST_ITEMS: Record<StudentStage, ChecklistItem[]> = {
