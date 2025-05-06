@@ -11,10 +11,11 @@ import {
   Modal,
   Image,
   Switch,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { colors, spacing, shadows } from '@/lib/theme';
@@ -90,50 +91,181 @@ export default function ApplyingQuestionsScreen() {
       
       await AsyncStorage.setItem('applyingPreferences', JSON.stringify(prefsToStore));
       await AsyncStorage.setItem('selectedStage', 'APPLYING');
+      // Mark the applying quiz as completed
+      await AsyncStorage.setItem('applyingQuizCompleted', 'true');
       console.log('Preferences saved to AsyncStorage');
       
-      // Only proceed with Firestore if we have a real user
-      if (!user) {
-        console.error('No authenticated user found');
-        router.replace('/login');
+      // If we have a Firebase user, save to Firestore
+      if (user) {
+        console.log('User is authenticated with Firebase, saving to Firestore');
+        
+        // User is authenticated - save to Firestore
+        const userRef = doc(db, 'users', user.uid);
+        
+        // Check if user document already exists
+        const existingDoc = await getDoc(userRef);
+        
+        // Format the data for Firestore
+        const userData = {
+          id: user.uid,
+          email: user.email,
+          name: user.displayName || 'New User',
+          stage: 'APPLYING',
+          preferences: {
+            ...formData,
+            degreeType: formData.degreeType,
+            moveDate: formData.moveDate.toISOString(),
+          },
+          updatedAt: new Date(),
+          profileCompletion: {
+            APPLYING: {},
+            ADMITTED: {},
+            STUDYING: {},
+            CPT: {}
+          }
+        };
+        
+        // If document exists, merge with existing data
+        if (existingDoc.exists()) {
+          const existingData = existingDoc.data();
+          console.log('Found existing user document, merging data');
+          
+          // Merge profileCompletion to not lose existing items
+          if (existingData.profileCompletion) {
+            userData.profileCompletion = {
+              ...existingData.profileCompletion,
+              ...userData.profileCompletion
+            };
+          }
+          
+          // Preserve other important fields
+          if (existingData.studentInfo) {
+            (userData as any).studentInfo = existingData.studentInfo;
+          }
+        }
+        
+        console.log('Saving user data:', userData);
+        console.log('Saving to UID:', user.uid);
+        
+        // Save to Firestore
+        await setDoc(userRef, userData);
+        console.log('User data saved successfully to Firestore');
+        
+        // Navigate directly to applying dashboard
+        router.replace('/(applying)');
         return;
       }
       
-      // Save to user-specific document
-      const userData = {
-        id: user.uid,
-        email: user.email,
-        name: user.displayName || 'New User',
-        stage: 'APPLYING',
-        preferences: {
-          ...formData,
-          degreeType: formData.degreeType, // No need to transform, we've already validated
-          moveDate: formData.moveDate.toISOString(),
-        },
-        updatedAt: new Date(),
-        profileCompletion: {
-          APPLYING: {},
-          ADMITTED: {},
-          STUDYING: {},
-          CPT: {}
+      // Get stored user ID
+      const storedUserId = await AsyncStorage.getItem('currentUserId');
+      
+      if (storedUserId) {
+        // User has a stored ID but not authenticated with Firebase
+        console.log('Found stored user ID, attempting to save to Firestore:', storedUserId);
+        
+        try {
+          // Get stored user data for email and name if available
+          let userEmail = '';
+          let userName = 'New User';
+          
+          const storedUserDataStr = await AsyncStorage.getItem('userData');
+          if (storedUserDataStr) {
+            try {
+              const storedUserData = JSON.parse(storedUserDataStr);
+              userEmail = storedUserData.email || '';
+              userName = storedUserData.displayName || 'New User';
+              console.log('Retrieved stored user email:', userEmail);
+            } catch (parseError) {
+              console.error('Error parsing stored user data:', parseError);
+            }
+          }
+          
+          const userRef = doc(db, 'users', storedUserId);
+          
+          // Check if user document already exists
+          const existingDoc = await getDoc(userRef);
+          
+          // Format the data for Firestore
+          const userData = {
+            id: storedUserId,
+            email: userEmail,
+            name: userName,
+            stage: 'APPLYING',
+            preferences: {
+              ...formData,
+              degreeType: formData.degreeType,
+              moveDate: formData.moveDate.toISOString(),
+            },
+            updatedAt: new Date(),
+            profileCompletion: {
+              APPLYING: {},
+              ADMITTED: {},
+              STUDYING: {},
+              CPT: {}
+            }
+          };
+          
+          // If document exists, merge with existing data
+          if (existingDoc.exists()) {
+            const existingData = existingDoc.data();
+            console.log('Found existing user document, merging data');
+            
+            // Merge profileCompletion to not lose existing items
+            if (existingData.profileCompletion) {
+              userData.profileCompletion = {
+                ...existingData.profileCompletion,
+                ...userData.profileCompletion
+              };
+            }
+            
+            // Preserve other important fields
+            if (existingData.studentInfo) {
+              (userData as any).studentInfo = existingData.studentInfo;
+            }
+          }
+          
+          // Attempt to update the document
+          await setDoc(userRef, userData);
+          console.log('Preferences saved to Firestore using stored ID');
+        } catch (firestoreError) {
+          console.error('Error saving to Firestore with stored ID:', firestoreError);
+          // Log specific error details for debugging
+          if (firestoreError instanceof Error) {
+            console.error('Error message:', firestoreError.message);
+            console.error('Error stack:', firestoreError.stack);
+          }
+          console.log('Will continue with AsyncStorage data only');
+          // Continue anyway, since we already saved to AsyncStorage
         }
-      };
-      
-      console.log('Saving user data:', userData);
-      console.log('Saving to UID:', user.uid);
-      
-      // Save to Firestore
-      await setDoc(doc(db, 'users', user.uid), userData);
-      console.log('User data saved successfully');
-      
-      // Wait before navigation
-      setTimeout(() => {
-        console.log('Navigating to applying screen');
+        
+        // Navigate to applying dashboard
         router.replace('/(applying)');
-      }, 1000);
+        return;
+      }
+      
+      // If we get here, the user is not authenticated at all
+      console.log('No authentication found, showing login prompt');
+      Alert.alert(
+        'Authentication Required',
+        'Your preferences have been saved locally. Would you like to create an account to sync your data across devices?',
+        [
+          { 
+            text: 'Create Account', 
+            onPress: () => router.push('/login')
+          },
+          {
+            text: 'Continue Without Account',
+            onPress: () => router.replace('/(applying)')
+          }
+        ]
+      );
     } catch (error) {
-      console.error('Error saving user data:', error);
-      router.replace('/(applying)');
+      console.error('Error saving preferences:', error);
+      Alert.alert(
+        'Error',
+        'Failed to save your preferences. Please try again.',
+        [{ text: 'OK' }]
+      );
     }
   };
 

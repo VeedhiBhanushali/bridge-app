@@ -403,6 +403,10 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
                 await AsyncStorage.setItem('onboardingCompleted', 'true');
                 await AsyncStorage.setItem('studentInfoCompleted', 'true');
                 
+                if (userData.stage === 'APPLYING') {
+                  await AsyncStorage.setItem('applyingQuizCompleted', 'true');
+                }
+                
                 if (userData.stage === 'ADMITTED' || userData.stage === 'STUDYING' || userData.stage === 'CPT') {
                   await AsyncStorage.setItem('admittedQuizCompleted', 'true');
                 }
@@ -530,6 +534,10 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
             }
             
             // Set quiz completion flags based on stage
+            if (stageFromFirestore === 'APPLYING') {
+              await AsyncStorage.setItem('applyingQuizCompleted', 'true');
+            }
+            
             if (stageFromFirestore === 'ADMITTED' || stageFromFirestore === 'STUDYING' || stageFromFirestore === 'CPT') {
               await AsyncStorage.setItem('admittedQuizCompleted', 'true');
             }

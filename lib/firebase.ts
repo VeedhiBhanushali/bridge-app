@@ -1080,6 +1080,10 @@ export const checkForRememberedUser = async () => {
                 console.log('Updated AsyncStorage with current stage from Firestore:', stageFromFirestore);
                 
                 // Set appropriate flags based on the stage
+                if (stageFromFirestore === 'APPLYING') {
+                  await AsyncStorage.setItem('applyingQuizCompleted', 'true');
+                }
+                
                 if (stageFromFirestore === 'ADMITTED' || stageFromFirestore === 'STUDYING' || stageFromFirestore === 'CPT') {
                   await AsyncStorage.setItem('admittedQuizCompleted', 'true');
                 }
