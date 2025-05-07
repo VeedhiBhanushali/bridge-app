@@ -92,6 +92,7 @@ export default function AdmittedLayout() {
           ),
         }}
       />
+      <Tabs.Screen name="timeline" options={{ href: null }} />
     </Tabs>
   );
 } 

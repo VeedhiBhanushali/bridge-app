@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   View, 
   Text, 
@@ -17,10 +17,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../lib/auth';
-import { Post, getPosts, createPost, toggleLike, addComment, toggleCommentLike, deleteComment, getPost, deletePost } from '../lib/firebase';
+import { Post, getPosts, createPost, toggleLike, addComment, toggleCommentLike, deleteComment, getPost, deletePost, getRecommendedPosts, trackPostView, createTestPosts, getTrendingPosts } from '../lib/firebase';
 import { Timestamp } from 'firebase/firestore';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography } from '../lib/theme';
+import { Menu, MenuTrigger, MenuOptions, MenuOption } from 'react-native-popup-menu';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 interface DiscussionItem {
   id: string;
@@ -67,12 +71,14 @@ const UPCOMING_EVENTS: EventItem[] = [
 ];
 
 export default function Feed() {
-  const { user } = useAuth();
+  // Get both user and additional authState info from useAuth
+  const { user, hasStoredUser, storedUserId, userProfile, isFirebaseLoaded } = useAuth();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const [searchQuery, setSearchQuery] = useState('');
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [newPostTitle, setNewPostTitle] = useState('');
   const [newPostContent, setNewPostContent] = useState('');
@@ -81,6 +87,16 @@ export default function Feed() {
   const [newComment, setNewComment] = useState('');
   const [filter, setFilter] = useState<'all' | 'General' | 'Introduce Yourself' | 'SJSU'>('all');
   const [newPostCategory, setNewPostCategory] = useState<'Introduce Yourself' | 'SJSU' | 'General'>('General');
+  const [effectiveUserId, setEffectiveUserId] = useState<string | null>(null);
+  const [image, setImage] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [recommendedPosts, setRecommendedPosts] = useState<Post[]>([]);
+  const [generatingTestPosts, setGeneratingTestPosts] = useState(false);
+  const [trendingPosts, setTrendingPosts] = useState<Post[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [newPostType, setNewPostType] = useState<'professional' | 'non-professional'>(
+    newPostCategory === 'Introduce Yourself' ? 'non-professional' : 'professional'
+  );
 
   const filters = [
     { id: 'all' as const, label: 'All posts' },
@@ -89,12 +105,59 @@ export default function Feed() {
     { id: 'SJSU' as const, label: 'SJSU' }
   ];
 
+  // Wait for auth to be ready and determine effective user ID
+  useEffect(() => {
+    const checkAuth = async () => {
+      console.log('Feed: Checking authentication state', {
+        user: user?.uid || 'none',
+        storedUserId: storedUserId || 'none',
+        isFirebaseLoaded,
+        hasStoredUser,
+      });
+      
+      // Set effective user ID
+      const userId = user?.uid || storedUserId || await AsyncStorage.getItem('currentUserId') || null;
+      console.log('Feed: Effective user ID:', userId || 'none');
+      setEffectiveUserId(userId);
+      
+      // Set auth ready to indicate we've checked
+      setAuthReady(true);
+    };
+    
+    checkAuth();
+  }, [user, storedUserId, hasStoredUser, isFirebaseLoaded]);
+
   useEffect(() => {
     loadPosts();
   }, [filter]);
 
+  // Load recommended posts when the component mounts or user ID changes
+  useEffect(() => {
+    if (effectiveUserId) {
+      loadRecommendedPosts();
+    }
+  }, [effectiveUserId]);
+
+  // Track when a user views a post
+  useEffect(() => {
+    if (selectedPost && effectiveUserId) {
+      trackPostView(effectiveUserId, selectedPost.id);
+    }
+  }, [selectedPost, effectiveUserId]);
+
+  // New useEffect hook to load trending posts
+  useEffect(() => {
+    loadTrendingPosts();
+  }, []);
+
+  // Update postType when category changes
+  useEffect(() => {
+    setNewPostType(newPostCategory === 'Introduce Yourself' ? 'non-professional' : 'professional');
+  }, [newPostCategory]);
+
   const loadPosts = async () => {
     try {
+      console.log('Loading posts, auth state:', effectiveUserId ? 'Authenticated' : 'Not authenticated');
       const fetchedPosts = await getPosts();
       let filteredPosts = [...fetchedPosts];
 
@@ -114,6 +177,7 @@ export default function Feed() {
       }
 
       setPosts(filteredPosts);
+      console.log(`Loaded ${filteredPosts.length} posts for category: ${filter}`);
     } catch (error) {
       console.error('Error loading posts:', error);
     } finally {
@@ -121,76 +185,231 @@ export default function Feed() {
     }
   };
 
+  // Function to pick an image from the library
+  const pickImage = async () => {
+    try {
+      // Request permission
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Sorry, we need camera roll permissions to upload images.');
+        return;
+      }
+      
+      // Launch image picker
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+      
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setImage(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+      Alert.alert('Error', 'There was an error selecting the image.');
+    }
+  };
+
+  // Function to remove the selected image
+  const removeImage = () => {
+    setImage(null);
+  };
+
+  // Function to upload image to Firebase Storage
+  const uploadImage = async (uri: string): Promise<string> => {
+    setUploadingImage(true);
+    try {
+      const storage = getStorage();
+      const filename = `posts/${effectiveUserId}/${Date.now()}.jpg`;
+      const storageRef = ref(storage, filename);
+      
+      // Convert image to blob
+      const response = await fetch(uri);
+      const blob = await response.blob();
+      
+      // Upload to Firebase Storage
+      await uploadBytes(storageRef, blob);
+      
+      // Get download URL
+      const downloadURL = await getDownloadURL(storageRef);
+      return downloadURL;
+    } catch (error) {
+      console.error('Error uploading image:', error);
+      throw error;
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  // Update handleCreatePost to include image upload
   const handleCreatePost = async () => {
-    if (!user) {
-      router.push('/login');
+    if (!effectiveUserId) {
+      console.log('No user ID available. Auth state:', { user: !!user, effectiveUserId });
+      Alert.alert('Authentication Required', 'Please sign in to create posts.');
       return;
     }
-    
+
     try {
+      setLoading(true);
+      
+      // Get user display name
+      let authorName = user?.displayName || 'Anonymous';
+      let authorEmail = user?.email || '';
+      
+      // If no Firebase user, try to get from AsyncStorage
+      if (!user && effectiveUserId) {
+        try {
+          const userDataStr = await AsyncStorage.getItem('userData');
+          if (userDataStr) {
+            const userData = JSON.parse(userDataStr);
+            authorName = userData.displayName || 'Anonymous';
+            authorEmail = userData.email || '';
+          }
+        } catch (error) {
+          console.error('Error getting user data from AsyncStorage:', error);
+        }
+      }
+      
+      let imageUrl = null;
+      
+      // Upload image if one is selected
+      if (image) {
+        try {
+          imageUrl = await uploadImage(image);
+          console.log('Image uploaded successfully:', imageUrl);
+        } catch (error) {
+          console.error('Error uploading image:', error);
+          Alert.alert('Upload Error', 'Failed to upload image. Your post will be created without an image.');
+        }
+      }
+
+      // Create post
       await createPost({
-        authorId: user.uid,
-        authorName: user.displayName || user.email || 'Anonymous',
+        authorId: effectiveUserId,
+        authorName,
         title: newPostTitle,
         content: newPostContent,
         category: newPostCategory,
+        ...(imageUrl && { imageUrl }),
+        postType: newPostType,
       });
-      
+
+      // Reset form and close modal
       setNewPostTitle('');
       setNewPostContent('');
       setNewPostCategory('General');
+      setNewPostType('professional');
+      setImage(null);
       setCreateModalVisible(false);
+      
+      // Refresh posts
       loadPosts();
     } catch (error) {
       console.error('Error creating post:', error);
+      Alert.alert('Error', 'Failed to create post. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleLike = async (post: Post) => {
     try {
-      if (user) {
-        await toggleLike(post.id, user.uid);
+      // More robust check for authentication
+      console.log('Like attempt - Auth state:', effectiveUserId ? `User ${effectiveUserId} authenticated` : 'No user');
+      
+      if (!effectiveUserId) {
+        console.warn('Like failed - No authenticated user found');
+        Alert.alert(
+          'Sign In Required',
+          'Please sign in to like posts',
+          [{ text: 'OK' }]
+        );
+        return;
       }
-      // Even if no user, we'll still update the UI optimistically
+
+      console.log(`Processing like for post ${post.id} by user ${effectiveUserId}`);
+
+      // Check if the likes array exists
+      const currentLikes = post.likes || [];
+      const userLiked = currentLikes.includes(effectiveUserId);
+      console.log(`Current like status: ${userLiked ? 'User has liked' : 'User has not liked'} this post`);
+
+      // Update UI optimistically - Immediately show the like state change
       const updatedPosts = posts.map(p => {
         if (p.id === post.id) {
-          const likes = p.likes || [];
-          const userLiked = user && likes.includes(user.uid);
           return {
             ...p,
-            likes: userLiked ? 
-              likes.filter(id => id !== user.uid) : 
-              user ? [...likes, user.uid] : likes
+            likes: userLiked 
+              ? p.likes.filter(id => id !== effectiveUserId) 
+              : [...(p.likes || []), effectiveUserId]
           };
         }
         return p;
       });
       setPosts(updatedPosts);
+
+      // Call the server to update the like
+      console.log('Sending like update to server...');
+      const updatedLikes = await toggleLike(post.id, effectiveUserId);
+      console.log('Server responded with updated likes:', updatedLikes);
       
-      // Only refresh from server if we have a user
-      if (user) {
-        loadPosts();
-      }
+      // Update the UI with the server response to ensure consistency
+      const finalPosts = posts.map(p => {
+        if (p.id === post.id) {
+          return {
+            ...p,
+            likes: updatedLikes
+          };
+        }
+        return p;
+      });
+      setPosts(finalPosts);
+      
     } catch (error) {
       console.error('Error toggling like:', error);
+      // Show error message to user
+      Alert.alert(
+        'Error',
+        'Failed to update like. Please try again.',
+        [{ text: 'OK' }]
+      );
+      // Revert optimistic update by reloading posts
+      loadPosts();
     }
   };
 
   const handleComment = async () => {
-    if (!user || !selectedPost) return;
+    if (!effectiveUserId || !selectedPost) return;
     
     try {
-      // Only allow commenting on actual posts, not featured discussions
-      if (!('comments' in selectedPost && Array.isArray(selectedPost.comments))) {
-        console.error('Cannot comment on featured discussions');
-        setCommentModalVisible(false);
-        return;
+      // Get user display name from firebase or AsyncStorage
+      let displayName = '';
+      let email = '';
+      
+      if (user) {
+        displayName = user.displayName || '';
+        email = user.email || '';
+      } else {
+        // Try to get displayName from AsyncStorage
+        try {
+          const userDataStr = await AsyncStorage.getItem('userData');
+          if (userDataStr) {
+            const userData = JSON.parse(userDataStr);
+            displayName = userData.displayName || '';
+            email = userData.email || '';
+          }
+        } catch (error) {
+          console.error('Error getting user data from AsyncStorage:', error);
+        }
       }
 
       await addComment(selectedPost.id, {
         text: newComment,
-        authorId: user.uid,
-        authorName: user.displayName || user.email || 'Anonymous',
+        authorId: effectiveUserId,
+        authorName: displayName || email || 'Anonymous',
       });
       
       setNewComment('');
@@ -202,23 +421,96 @@ export default function Feed() {
   };
 
   const handleLikeComment = async (commentId: string) => {
-    if (!user) return;
     try {
-      await toggleCommentLike(selectedPost!.id, commentId, user.uid);
-      // Refresh the post to get updated comments
-      const updatedPost = await getPost(selectedPost!.id);
-      setSelectedPost(updatedPost);
+      // More robust check for authentication
+      console.log('Comment like attempt - Auth state:', effectiveUserId ? `User ${effectiveUserId} authenticated` : 'No user');
+      
+      if (!effectiveUserId || !selectedPost) {
+        console.warn('Comment like failed - No authenticated user or no selected post');
+        
+        if (!effectiveUserId) {
+          Alert.alert(
+            'Sign In Required',
+            'Please sign in to like comments',
+            [{ text: 'OK' }]
+          );
+        }
+        return;
+      }
+      
+      console.log(`Processing like for comment ${commentId} on post ${selectedPost.id} by user ${effectiveUserId}`);
+      
+      // First, update UI optimistically
+      const updatedComments = selectedPost.comments.map(comment => {
+        if (comment.id === commentId) {
+          const likes = comment.likes || [];
+          const userLiked = likes.includes(effectiveUserId);
+          console.log(`Current comment like status: ${userLiked ? 'User has liked' : 'User has not liked'} this comment`);
+          
+          // Create updated likes array
+          const updatedLikes = userLiked
+            ? likes.filter(id => id !== effectiveUserId)
+            : [...likes, effectiveUserId];
+          
+          return {
+            ...comment,
+            likes: updatedLikes
+          };
+        }
+        return comment;
+      });
+      
+      // Update the UI immediately
+      setSelectedPost({
+        ...selectedPost,
+        comments: updatedComments
+      });
+      
+      // Call API to update the like
+      console.log('Sending comment like update to server...');
+      const updatedLikes = await toggleCommentLike(selectedPost.id, commentId, effectiveUserId);
+      console.log('Server responded with updated comment likes:', updatedLikes);
+      
+      // Update UI with server response to ensure consistency
+      const finalComments = selectedPost.comments.map(comment => {
+        if (comment.id === commentId) {
+          return {
+            ...comment,
+            likes: updatedLikes
+          };
+        }
+        return comment;
+      });
+      
+      setSelectedPost({
+        ...selectedPost,
+        comments: finalComments
+      });
     } catch (error) {
       console.error('Error liking comment:', error);
       Alert.alert('Error', 'Failed to like comment. Please try again.');
+      
+      // If there's an error, get fresh data
+      if (selectedPost) {
+        try {
+          const updatedPost = await getPost(selectedPost.id);
+          if (updatedPost) {
+            setSelectedPost(updatedPost);
+          }
+        } catch (refreshError) {
+          console.error('Error refreshing post data:', refreshError);
+        }
+      }
     }
   };
 
   const handleDeleteComment = async (commentId: string) => {
+    if (!effectiveUserId || !selectedPost) return;
+    
     try {
-      await deleteComment(selectedPost!.id, commentId);
+      await deleteComment(selectedPost.id, commentId);
       // Refresh the post to get updated comments
-      const updatedPost = await getPost(selectedPost!.id);
+      const updatedPost = await getPost(selectedPost.id);
       setSelectedPost(updatedPost);
     } catch (error) {
       console.error('Error deleting comment:', error);
@@ -226,13 +518,24 @@ export default function Feed() {
     }
   };
 
-  const formatTimestamp = (timestamp: Timestamp) => {
+  const formatTimestamp = (timestamp: any) => {
     if (!timestamp) return '';
-    
+
+    let date: Date;
+    if (typeof timestamp.toDate === 'function') {
+      date = timestamp.toDate();
+    } else if (typeof timestamp === 'string' || typeof timestamp === 'number') {
+      date = new Date(timestamp);
+    } else if (timestamp.seconds) {
+      // Firestore Timestamp-like object
+      date = new Date(timestamp.seconds * 1000);
+    } else {
+      return '';
+    }
+
     const now = new Date();
-    const date = timestamp.toDate();
     const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-    
+
     if (diffInSeconds < 60) return 'Just now';
     if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
     if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
@@ -240,109 +543,113 @@ export default function Feed() {
   };
 
   const renderDiscussionCard = ({ item }: { item: DiscussionItem | Post }) => {
-    // Helper function to get comment count
+    // Get comment count based on post type
     const getCommentCount = (item: DiscussionItem | Post) => {
       if ('comments' in item && Array.isArray(item.comments)) {
-        return item.comments.length;
+        return (item as Post).comments.length;
       }
-      if ('comments' in item && typeof item.comments === 'number') {
-        return item.comments;
-      }
-      return 0;
+      return (item as DiscussionItem).comments;
     };
 
-    const isActualPost = 'comments' in item && Array.isArray(item.comments);
-    const isPostOwner = isActualPost && user?.uid === (item as Post).authorId;
+    // Check if item is a Post (has authorId)
+    const isPost = 'authorId' in item;
+    // Check if the post is liked by the current user
+    const isLiked = isPost && (item as Post).likes?.includes(effectiveUserId || '');
 
     return (
-      <TouchableOpacity 
-        style={styles.discussionCard}
-        onPress={() => {
-          if (isActualPost) {
-            setSelectedPost(item as Post);
-            setCommentModalVisible(true);
-          } else {
-            // For featured discussions, filter posts by category
-            setFilter(item.category as typeof filter);
-          }
-        }}
-      >
+      <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardCategory}>{item.category || 'General'}</Text>
-          {isPostOwner && (
-            <TouchableOpacity
-              onPress={(e) => {
-                e.stopPropagation();
+          <Text style={styles.cardCategory}>{item.category}</Text>
+          {/* Show delete button if user is the author */}
+          {isPost && (item as Post).authorId === effectiveUserId && (
+            <TouchableOpacity 
+              onPress={() => {
                 Alert.alert(
                   'Delete Post',
                   'Are you sure you want to delete this post?',
                   [
-                    {
-                      text: 'Cancel',
-                      style: 'cancel',
-                    },
-                    {
-                      text: 'Delete',
+                    { text: 'Cancel', style: 'cancel' },
+                    { 
+                      text: 'Delete', 
                       style: 'destructive',
                       onPress: async () => {
                         try {
-                          await deletePost((item as Post).id);
+                          await deletePost(item.id);
                           loadPosts();
                         } catch (error) {
                           console.error('Error deleting post:', error);
-                          Alert.alert('Error', 'Failed to delete post. Please try again.');
+                          Alert.alert('Error', 'Failed to delete post');
                         }
-                      },
-                    },
+                      }
+                    }
                   ]
                 );
               }}
             >
-              <Ionicons name="trash-outline" size={20} color="#ff4444" />
+              <Ionicons name="trash-outline" size={20} color="#666" />
             </TouchableOpacity>
           )}
         </View>
+        
         <Text style={styles.cardTitle}>{item.title}</Text>
-        <Text style={styles.cardContent} numberOfLines={2}>
-          {item.content}
-        </Text>
+        <Text style={styles.cardContent}>{item.content}</Text>
+        
+        {/* Display image if exists */}
+        {isPost && (item as Post).imageUrl && (
+          <Image 
+            source={{ uri: (item as Post).imageUrl }} 
+            style={styles.postImage}
+            resizeMode="cover"
+          />
+        )}
+        
         <View style={styles.cardFooter}>
-          <View style={styles.cardActions}>
-            <TouchableOpacity 
-              style={styles.actionButton}
-              onPress={(e) => {
-                e.stopPropagation();
-                if (isActualPost) {
-                  handleLike(item as Post);
-                }
-              }}
-            >
-              <Ionicons 
-                name={isActualPost && user && (item as Post).likes?.includes(user.uid) ? "heart" : "heart-outline"} 
-                size={24} 
-                color={isActualPost && user && (item as Post).likes?.includes(user.uid) ? "#ff4444" : "#666"} 
-              />
-              <Text style={[
-                styles.actionText,
-                isActualPost && user && (item as Post).likes?.includes(user.uid) && styles.actionTextLiked
-              ]}>
-                {isActualPost ? (item as Post).likes?.length || 0 : 0}
+          {isPost ? (
+            <>
+              <TouchableOpacity 
+                style={styles.actionButton}
+                onPress={() => handleLike(item as Post)}
+              >
+                <Ionicons 
+                  name={isLiked ? "heart" : "heart-outline"} 
+                  size={20} 
+                  color={isLiked ? "#ff3b30" : "#666"} 
+                />
+                <Text 
+                  style={[
+                    styles.actionText,
+                    isLiked && styles.likedActionText
+                  ]}
+                >
+                  {(item as Post).likes?.length || 0}
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity 
+                style={styles.actionButton}
+                onPress={() => {
+                  if (isPost) {
+                    setSelectedPost(item as Post);
+                  }
+                }}
+              >
+                <Ionicons name="chatbubble-outline" size={20} color="#666" />
+                <Text style={styles.actionText}>{getCommentCount(item)}</Text>
+              </TouchableOpacity>
+              
+              <Text style={styles.timestamp}>
+                {formatTimestamp((item as Post).timestamp as Timestamp)}
               </Text>
-            </TouchableOpacity>
-            <View style={styles.commentCount}>
-              <Ionicons name="chatbubble-outline" size={20} color="#666" />
-              <Text style={styles.commentCountText}>
-                {getCommentCount(item)} Comments
-              </Text>
-            </View>
-          </View>
-          <Text style={styles.timestamp}>
-            {item.timestamp instanceof Date 
-              ? `${Math.floor((Date.now() - item.timestamp.getTime()) / (1000 * 60 * 60 * 24))}d ago`
-              : formatTimestamp(item.timestamp)}
-          </Text>
+            </>
+          ) : (
+            <Text style={styles.timestamp}>
+              {item.timestamp instanceof Date 
+                ? `${Math.floor((Date.now() - item.timestamp.getTime()) / (1000 * 60 * 60 * 24))}d ago`
+                : formatTimestamp(item.timestamp as Timestamp)}
+            </Text>
+          )}
         </View>
-      </TouchableOpacity>
+      </View>
     );
   };
 
@@ -356,7 +663,62 @@ export default function Feed() {
     </View>
   );
 
-  if (loading) {
+  // Function to load recommended posts
+  const loadRecommendedPosts = async () => {
+    if (!effectiveUserId) return;
+    
+    try {
+      console.log('Loading personalized recommendations');
+      const recommendations = await getRecommendedPosts(effectiveUserId, 3);
+      setRecommendedPosts(recommendations);
+    } catch (error) {
+      console.error('Error loading recommended posts:', error);
+    }
+  };
+
+  // Function to generate test posts
+  const handleCreateTestPosts = async () => {
+    try {
+      setGeneratingTestPosts(true);
+      console.log('Creating test posts...');
+      const postIds = await createTestPosts();
+      console.log(`Created ${postIds.length} test posts`);
+      
+      // Refresh the feed and recommendations
+      await loadPosts();
+      await loadRecommendedPosts();
+      
+      Alert.alert(
+        'Test Posts Created',
+        `Successfully created ${postIds.length} test posts with varying attributes for testing the recommendation algorithm.`
+      );
+    } catch (error) {
+      console.error('Error creating test posts:', error);
+      Alert.alert('Error', 'Failed to create test posts');
+    } finally {
+      setGeneratingTestPosts(false);
+    }
+  };
+
+  // Add a function to load trending posts
+  const loadTrendingPosts = async () => {
+    try {
+      setTrendingLoading(true);
+      console.log('Loading trending posts...');
+      const posts = await getTrendingPosts({
+        limit: 5,
+        prioritizeImages: true,
+        timeWindow: 'week'
+      });
+      setTrendingPosts(posts);
+    } catch (error) {
+      console.error('Error loading trending posts:', error);
+    } finally {
+      setTrendingLoading(false);
+    }
+  };
+
+  if (!authReady || loading) {
     return (
       <View style={[styles.container, styles.centered]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -398,19 +760,112 @@ export default function Feed() {
             </Text>
           </TouchableOpacity>
         ))}
+        
+        {/* Add dev tools button for testing */}
+        {__DEV__ && (
+          <TouchableOpacity
+            style={[styles.filterButton, { marginLeft: 'auto' }]}
+            onPress={() => {
+              Alert.alert(
+                'Developer Tools',
+                'Choose an action:',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  { 
+                    text: 'Generate Test Posts', 
+                    onPress: handleCreateTestPosts 
+                  },
+                  { 
+                    text: 'Refresh Recommendations', 
+                    onPress: loadRecommendedPosts 
+                  }
+                ]
+              );
+            }}
+          >
+            <Text style={styles.filterText}>Dev Tools</Text>
+          </TouchableOpacity>
+        )}
       </View>
       
       <FlatList
-        data={[
-          ...(filter === 'all' ? FEATURED_DISCUSSIONS : 
-            filter === 'Introduce Yourself' ? [FEATURED_DISCUSSIONS[0]] :
-            filter === 'SJSU' ? [FEATURED_DISCUSSIONS[1]] : 
-            []),
-          ...(filter !== 'all' ? posts : [])  // Only show posts in their respective sections
-        ] as Array<DiscussionItem | Post>}
+        data={
+          filter === 'all' 
+            ? [
+                ...FEATURED_DISCUSSIONS, 
+                ...posts.filter(post => 
+                  // Don't show posts that are already in trending or recommendations in the main list
+                  !(recommendedPosts.some(rec => rec.id === post.id) || 
+                    trendingPosts.some(trend => trend.id === post.id))
+                )
+              ] 
+            : [
+                ...(filter === 'Introduce Yourself' ? [FEATURED_DISCUSSIONS[0]] : 
+                  filter === 'SJSU' ? [FEATURED_DISCUSSIONS[1]] : 
+                  []),
+                ...posts // posts is already filtered by category in loadPosts()
+              ]
+        }
         renderItem={renderDiscussionCard}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.contentContainer}
+        ListHeaderComponent={() => (
+          <>
+            {/* Only show in 'all' tab */}
+            {filter === 'all' && (
+              <>
+                {/* If there are both trending and recommended posts, show a tabbed section */}
+                {(recommendedPosts.length > 0 || trendingPosts.length > 0) && (
+                  <View style={styles.sectionContainer}>
+                    <Text style={styles.sectionHeading}>Personalized Feed</Text>
+                    
+                    {/* Recommended Posts */}
+                    {effectiveUserId && recommendedPosts.length > 0 && (
+                      <View style={styles.subsectionContainer}>
+                        <Text style={styles.subsectionHeading}>Recommended For You</Text>
+                        {recommendedPosts.slice(0, 3).map(post => (
+                          <View key={`rec_${post.id}`} style={styles.recommendedCard}>
+                            {renderDiscussionCard({ item: post })}
+                          </View>
+                        ))}
+                        {recommendedPosts.length > 3 && (
+                          <TouchableOpacity style={styles.seeMoreButton}>
+                            <Text style={styles.seeMoreText}>See more recommendations</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
+
+                    {/* Trending Posts - Only show if we have some */}
+                    {!trendingLoading && trendingPosts.length > 0 && (
+                      <View style={styles.subsectionContainer}>
+                        <Text style={styles.subsectionHeading}>Trending This Week</Text>
+                        {trendingPosts
+                          .filter(post => !recommendedPosts.some(rec => rec.id === post.id))
+                          .slice(0, 3)
+                          .map(post => (
+                            <View key={`trend_${post.id}`} style={styles.recommendedCard}>
+                              {renderDiscussionCard({ item: post })}
+                            </View>
+                          ))}
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {/* Featured Discussions header */}
+                <View style={styles.sectionContainer}>
+                  <View style={styles.sectionHeaderContainer}>
+                    <Text style={styles.sectionHeading}>All Posts</Text>
+                    <TouchableOpacity onPress={loadPosts}>
+                      <Ionicons name="refresh-outline" size={20} color="#007AFF" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </>
+            )}
+          </>
+        )}
         ListEmptyComponent={() => (
           <View style={styles.emptyState}>
             <Text style={styles.emptyStateText}>No posts in this category yet.</Text>
@@ -420,81 +875,30 @@ export default function Feed() {
         ListFooterComponent={() => (
           filter === 'all' ? (
             <View>
-              <Text style={styles.sectionTitle}>Upcoming Events</Text>
+              <Text style={styles.sectionHeading}>Upcoming Events</Text>
               {UPCOMING_EVENTS.map(event => (
                 <View key={event.id}>
                   {renderEventCard({ item: event })}
                 </View>
               ))}
+              {generatingTestPosts && (
+                <View style={[styles.centered, { padding: 20 }]}>
+                  <ActivityIndicator size="large" color={colors.primary} />
+                  <Text style={{ marginTop: 10 }}>Generating test posts...</Text>
+                </View>
+              )}
             </View>
           ) : null
         )}
         refreshing={loading}
-        onRefresh={loadPosts}
+        onRefresh={() => {
+          loadPosts();
+          if (effectiveUserId) {
+            loadRecommendedPosts();
+          }
+          loadTrendingPosts();
+        }}
       />
-
-      {/* Create Post Modal */}
-      <Modal
-        visible={createModalVisible}
-        animationType="slide"
-        transparent={true}
-      >
-        <View style={styles.modalContainer}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Create Post</Text>
-              <TouchableOpacity onPress={() => setCreateModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#666" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.categorySelector}>
-              {['Introduce Yourself', 'SJSU', 'General'].map((category) => (
-                <TouchableOpacity
-                  key={category}
-                  style={[
-                    styles.categoryButton,
-                    newPostCategory === category && styles.categoryButtonActive
-                  ]}
-                  onPress={() => setNewPostCategory(category as typeof newPostCategory)}
-                >
-                  <Text style={[
-                    styles.categoryButtonText,
-                    newPostCategory === category && styles.categoryButtonTextActive
-                  ]}>
-                    {category}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <TextInput
-              style={styles.input}
-              placeholder="Title"
-              value={newPostTitle}
-              onChangeText={setNewPostTitle}
-            />
-            <TextInput
-              style={[styles.input, styles.contentInput]}
-              placeholder="Share your thoughts..."
-              value={newPostContent}
-              onChangeText={setNewPostContent}
-              multiline
-            />
-
-            <TouchableOpacity 
-              style={[
-                styles.submitButton,
-                (!newPostTitle || !newPostContent) && styles.submitButtonDisabled
-              ]}
-              onPress={handleCreatePost}
-              disabled={!newPostTitle || !newPostContent}
-            >
-              <Text style={styles.submitButtonText}>Post</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
       {/* Comment Modal */}
       <Modal
@@ -522,40 +926,57 @@ export default function Feed() {
 
             {/* Comments List */}
             <ScrollView style={styles.commentsList}>
-              {selectedPost?.comments.map((comment) => (
-                <View key={comment.id} style={styles.commentItem}>
-                  <View style={styles.commentHeader}>
-                    <Text style={styles.commentAuthor}>{comment.authorName}</Text>
-                    <Text style={styles.commentTime}>
-                      {formatTimestamp(comment.timestamp)}
-                    </Text>
-                  </View>
-                  <Text style={styles.commentText}>{comment.text}</Text>
-                  <View style={styles.commentActions}>
-                    <TouchableOpacity
-                      style={styles.actionButton}
-                      onPress={() => handleLikeComment(comment.id)}
-                    >
-                      <Ionicons
-                        name={comment.likes?.includes(user?.uid || '') ? "heart" : "heart-outline"}
-                        size={20}
-                        color={comment.likes?.includes(user?.uid || '') ? "#ff4444" : "#666"}
-                      />
-                      <Text style={styles.actionText}>
-                        {comment.likes?.length || 0}
+              {selectedPost?.comments && selectedPost.comments.length > 0 ? (
+                selectedPost.comments.map((comment) => (
+                  <View key={comment.id} style={styles.commentItem}>
+                    <View style={styles.commentHeader}>
+                      <Text style={styles.commentAuthor}>{comment.authorName}</Text>
+                      <Text style={styles.commentTime}>
+                        {formatTimestamp(comment.timestamp)}
                       </Text>
-                    </TouchableOpacity>
-                    {comment.authorId === user?.uid && (
+                    </View>
+                    <Text style={styles.commentText}>{comment.text}</Text>
+                    <View style={styles.commentActions}>
                       <TouchableOpacity
                         style={styles.actionButton}
-                        onPress={() => handleDeleteComment(comment.id)}
+                        onPress={() => handleLikeComment(comment.id)}
                       >
-                        <Ionicons name="trash-outline" size={20} color="#666" />
+                        {(() => {
+                          const isCommentLiked = comment.likes?.includes(effectiveUserId || '');
+                          return (
+                            <>
+                              <Ionicons
+                                name={isCommentLiked ? "heart" : "heart-outline"}
+                                size={20}
+                                color={isCommentLiked ? "#ff3b30" : "#666"}
+                              />
+                              <Text style={[
+                                styles.actionText,
+                                isCommentLiked && styles.likedActionText
+                              ]}>
+                                {comment.likes?.length || 0}
+                              </Text>
+                            </>
+                          );
+                        })()}
                       </TouchableOpacity>
-                    )}
+                      {comment.authorId === effectiveUserId && (
+                        <TouchableOpacity
+                          style={styles.actionButton}
+                          onPress={() => handleDeleteComment(comment.id)}
+                        >
+                          <Ionicons name="trash-outline" size={20} color="#666" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
+                ))
+              ) : (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyStateText}>No comments yet.</Text>
+                  <Text style={styles.emptyStateSubtext}>Be the first to comment!</Text>
                 </View>
-              ))}
+              )}
             </ScrollView>
 
             {/* Comment Input */}
@@ -568,14 +989,17 @@ export default function Feed() {
                 multiline
               />
               <TouchableOpacity
-                style={styles.sendButton}
+                style={[
+                  styles.sendButton,
+                  !newComment.trim() && styles.sendButtonDisabled
+                ]}
                 onPress={handleComment}
                 disabled={!newComment.trim()}
               >
                 <Ionicons
                   name="send"
-                  size={24}
-                  color={newComment.trim() ? colors.primary : "#ccc"}
+                  size={20}
+                  color={newComment.trim() ? "#FFFFFF" : "#ccc"}
                 />
               </TouchableOpacity>
             </View>
@@ -583,9 +1007,126 @@ export default function Feed() {
         </View>
       </Modal>
 
+      {/* Create Post Modal */}
+      <Modal
+        visible={createModalVisible}
+        animationType="slide"
+        transparent={true}
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Create Post</Text>
+              <TouchableOpacity onPress={() => {
+                setCreateModalVisible(false);
+                setImage(null);
+              }}>
+                <Ionicons name="close" size={24} color="#666" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.categorySelector}>
+              {['Introduce Yourself', 'SJSU', 'General'].map((category) => (
+                <TouchableOpacity
+                  key={category}
+                  style={[
+                    styles.categoryButton,
+                    newPostCategory === category && styles.categoryButtonActive
+                  ]}
+                  onPress={() => setNewPostCategory(category as typeof newPostCategory)}
+                >
+                  <Text style={[
+                    styles.categoryButtonText,
+                    newPostCategory === category && styles.categoryButtonTextActive
+                  ]}>
+                    {category}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+              <TouchableOpacity
+                style={[styles.categoryButton, newPostType === 'professional' && styles.categoryButtonActive]}
+                onPress={() => setNewPostType('professional')}
+              >
+                <Text style={[styles.categoryButtonText, newPostType === 'professional' && styles.categoryButtonTextActive]}>Professional</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.categoryButton, newPostType === 'non-professional' && styles.categoryButtonActive]}
+                onPress={() => setNewPostType('non-professional')}
+              >
+                <Text style={[styles.categoryButtonText, newPostType === 'non-professional' && styles.categoryButtonTextActive]}>Non-Professional</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Title"
+              value={newPostTitle}
+              onChangeText={setNewPostTitle}
+            />
+            <TextInput
+              style={[styles.input, styles.contentInput]}
+              placeholder="Share your thoughts..."
+              value={newPostContent}
+              onChangeText={setNewPostContent}
+              multiline
+            />
+
+            {/* Image picker button */}
+            <View style={styles.imagePickerContainer}>
+              {!image ? (
+                <TouchableOpacity 
+                  style={styles.imagePickerButton} 
+                  onPress={pickImage}
+                >
+                  <Ionicons name="image-outline" size={24} color="#666" />
+                  <Text style={styles.imagePickerText}>Add Image</Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.selectedImageContainer}>
+                  <Image source={{ uri: image }} style={styles.selectedImage} />
+                  <TouchableOpacity 
+                    style={styles.removeImageButton}
+                    onPress={removeImage}
+                  >
+                    <Ionicons name="close-circle" size={24} color="#ff3b30" />
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+
+            <TouchableOpacity 
+              style={[
+                styles.submitButton,
+                (!newPostTitle || !newPostContent || uploadingImage) && styles.submitButtonDisabled
+              ]}
+              onPress={handleCreatePost}
+              disabled={!newPostTitle || !newPostContent || uploadingImage}
+            >
+              {uploadingImage ? (
+                <ActivityIndicator color="#fff" size="small" />
+              ) : (
+                <Text style={styles.submitButtonText}>Post</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       <TouchableOpacity 
         style={styles.createPostButton}
         onPress={() => {
+          if (!effectiveUserId) {
+            Alert.alert(
+              'Sign In Required',
+              'Please sign in to create posts',
+              [{ text: 'OK', onPress: () => router.push('/login') }]
+            );
+            return;
+          }
+          
           setNewPostCategory(filter === 'all' ? 'General' : filter);
           setCreateModalVisible(true);
         }}
@@ -658,7 +1199,7 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 16,
   },
-  discussionCard: {
+  card: {
     backgroundColor: '#FFF',
     borderRadius: 12,
     padding: 16,
@@ -692,7 +1233,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  cardActions: {
+  actions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
@@ -706,23 +1247,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#666',
   },
-  actionTextLiked: {
-    color: '#ff4444',
-  },
-  commentCount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  commentCountText: {
-    fontSize: 15,
-    color: '#666',
+  likedActionText: {
+    color: '#ff3b30',
   },
   timestamp: {
     fontSize: 15,
     color: '#666',
   },
-  sectionTitle: {
+  sectionContainer: {
+    marginVertical: 10,
+  },
+  sectionHeading: {
     fontSize: 24,
     fontWeight: '600',
     color: '#000',
@@ -918,8 +1453,15 @@ const styles = StyleSheet.create({
   sendButton: {
     backgroundColor: '#007AFF',
     borderRadius: 8,
-    padding: 8,
+    padding: 10,
+    width: 40,
+    height: 40,
+    marginLeft: 8,
+    justifyContent: 'center',
     alignItems: 'center',
+  },
+  sendButtonDisabled: {
+    backgroundColor: '#E0E0E0',
   },
   emptyState: {
     padding: 24,
@@ -937,5 +1479,85 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#999',
     textAlign: 'center',
+  },
+  deleteOption: {
+    color: '#ff3b30',
+    fontSize: 14,
+  },
+  postImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 8,
+    marginVertical: 8,
+  },
+  imagePickerContainer: {
+    marginVertical: 10,
+    alignItems: 'center',
+  },
+  imagePickerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    borderStyle: 'dashed',
+  },
+  imagePickerText: {
+    marginLeft: 8,
+    color: '#666',
+  },
+  selectedImageContainer: {
+    position: 'relative',
+    width: '100%',
+  },
+  selectedImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 8,
+  },
+  removeImageButton: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+    borderRadius: 12,
+  },
+  recommendedSection: {
+    marginBottom: 24,
+  },
+  sectionHeaderContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  recommendedCard: {
+    marginBottom: 8,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  horizontalList: {
+    flexGrow: 0,
+    height: 280,
+    marginBottom: 10,
+  },
+  subsectionContainer: {
+    marginBottom: 10,
+  },
+  subsectionHeading: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#000',
+    marginBottom: 8,
+  },
+  seeMoreButton: {
+    alignItems: 'center',
+  },
+  seeMoreText: {
+    color: '#007AFF',
+    fontSize: 14,
   },
 }); 

@@ -14,6 +14,7 @@ import {
   ViewStyle,
   TextStyle,
   ImageStyle,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -24,12 +25,12 @@ import * as Progress from 'react-native-progress';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
 import { getTutorialStatus, setTutorialCompleted, TUTORIAL_KEYS } from '@/lib/tutorial';
 import { TIMELINE_TASKS } from '@/lib/timeline-data';
-import { getUserProfile } from '@/lib/firebase';
+import { getUserProfile, getTrendingPosts, Post } from '@/lib/firebase';
 import { UserProfile } from '@/types/profile';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getBriPrompt } from '@/lib/ai/getBriPrompt';
+import { getLiveBriSuggestion } from '@/lib/ai/getLiveBriSuggestion';
 
 const TABS = ['Your Path', 'Admitted'] as const;
 
@@ -190,6 +191,8 @@ export default function AdmittedHome() {
   const [isLoading, setIsLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
   const [briSuggestion, setBriSuggestion] = useState<string>('');
+  const [trendingPosts, setTrendingPosts] = useState<Post[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(true);
   
   // Map to track completed tasks
   const [completedMap, setCompletedMap] = useState<Record<string, boolean>>({});
@@ -201,30 +204,30 @@ export default function AdmittedHome() {
       
       try {
         // Get user ID (either from Firebase auth or AsyncStorage)
-        const storedUserId = await AsyncStorage.getItem('currentUserId');
+          const storedUserId = await AsyncStorage.getItem('currentUserId');
         console.log('Using stored user ID from AsyncStorage:', storedUserId || 'null');
         
-        if (storedUserId) {
-          setUserId(storedUserId);
+          if (storedUserId) {
+            setUserId(storedUserId);
         } else if (user) {
           setUserId(user.uid);
         }
         
         // Try to load profile from AsyncStorage first
         console.log('Loading preferences from AsyncStorage');
-        
+
         // Get Firestore profile if possible
         if (userId) {
-          try {
-            console.log('Fetching profile for user ID:', userId);
+      try {
+        console.log('Fetching profile for user ID:', userId);
             const userRef = doc(db, 'users', userId);
             const userDoc = await getDoc(userRef);
-            
-            if (userDoc.exists()) {
-              const data = userDoc.data() as UserProfile;
-              console.log('Profile data from Firestore:', JSON.stringify(data, null, 2));
-              setUserProfile(data);
-              
+        
+        if (userDoc.exists()) {
+          const data = userDoc.data() as UserProfile;
+          console.log('Profile data from Firestore:', JSON.stringify(data, null, 2));
+          setUserProfile(data);
+          
               // IMPORTANT: Check if user is actually in the STUDYING or APPLYING stage
               // and redirect them to the correct homepage
               if (data.stage === 'STUDYING' || data.stage === 'CPT') {
@@ -278,9 +281,9 @@ export default function AdmittedHome() {
                 }, {} as Record<string, boolean>);
                 console.log('Built completed map:', completedObj);
                 setCompletedMap(completedObj);
-              }
-            }
-          } catch (error) {
+          }
+        }
+      } catch (error) {
             console.error('Error fetching user profile from Firestore:', error);
           }
         }
@@ -301,7 +304,7 @@ export default function AdmittedHome() {
       : TIMELINE_TASKS.MS;
     return tasks.slice(0, 3);
   }, [userProfile]);
-
+    
   // Parse the completion data for metrics
   const completedCount = Object.values(completedMap).filter(Boolean).length;
   const totalTasks = Object.keys(completedMap).length || 10; // Fallback to 10 if no tasks
@@ -311,7 +314,7 @@ export default function AdmittedHome() {
   useEffect(() => {
     if (userProfile) {
       const getSuggestion = async () => {
-        const suggestion = await getBriPrompt(userProfile);
+        const suggestion = await getLiveBriSuggestion(userProfile);
         setBriSuggestion(suggestion);
       };
       getSuggestion();
@@ -591,7 +594,11 @@ export default function AdmittedHome() {
               style={styles.briAvatar}
             />
             <Text style={styles.suggestionText}>
-              {briSuggestion || "Hi there! I'm Bri, your personal assistant. I can help with your transition to the US."}
+              {briSuggestion.includes('\n') ? (
+                briSuggestion.split('\n').map((line, idx) => (
+                  <Text key={idx} style={idx === 0 ? styles.suggestionText : [styles.suggestionText, { color: colors.primary }]}>{line}{'\n'}</Text>
+                ))
+              ) : briSuggestion}
             </Text>
           </View>
           <Image 
@@ -615,28 +622,90 @@ export default function AdmittedHome() {
           </View>
         </TouchableOpacity>
 
-        {/* Trending Section */}
+        {/* Trending Posts */}
         <View style={styles.trendingSection}>
           <Text style={styles.sectionTitle}>Trending in Your Community</Text>
-          <View style={styles.trendingCard}>
+          {trendingLoading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="small" color={colors.primary} />
+            </View>
+          ) : trendingPosts.length > 0 ? (
+            <TouchableOpacity 
+              style={styles.trendingCard}
+              onPress={() => router.push('/feed')}
+            >
             <View style={styles.trendingHeader}>
-              <Text style={styles.trendingUser}>Ali from Mech</Text>
+                <Text style={styles.trendingUser}>{trendingPosts[0].authorName}</Text>
             </View>
             <View style={styles.trendingContent}>
               <View style={styles.trendingTextContainer}>
-                <Text style={styles.trendingText}>Beautiful view! 😍</Text>
-                <Text style={styles.trendingTime}>2 hours ago</Text>
+                  <Text style={styles.trendingText}>{trendingPosts[0].title}</Text>
+                  <Text style={styles.trendingTime}>{formatTimestamp(trendingPosts[0].timestamp)}</Text>
               </View>
               <Image 
-                source={require('@/assets/images/beach-view.jpg')}
+                  source={{ uri: trendingPosts[0].imageUrl }}
                 style={styles.trendingImage}
               />
             </View>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity 
+              style={styles.trendingCard}
+              onPress={() => router.push('/feed')}
+            >
+              <View style={styles.trendingHeader}>
+                <Text style={styles.trendingUser}>Community Posts</Text>
           </View>
+              <View style={styles.trendingContent}>
+                <View style={styles.trendingTextContainer}>
+                  <Text style={styles.trendingText}>Check out conversations in your community</Text>
+                  <Text style={styles.trendingTime}>Join the discussion</Text>
+                </View>
+                <Image 
+                  source={require('@/assets/images/beach-view.jpg')}
+                  style={styles.trendingImage}
+                />
+              </View>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </ScrollView>
   );
+
+  const loadTrendingPosts = async () => {
+    try {
+      setTrendingLoading(true);
+      const posts = await getTrendingPosts({
+        limit: 3,
+        prioritizeImages: true,
+        timeWindow: 'week'
+      });
+      setTrendingPosts(posts.filter(post => post.imageUrl)); // Only keep posts with images
+    } catch (error) {
+      console.error('Error loading trending posts:', error);
+    } finally {
+      setTrendingLoading(false);
+    }
+  };
+
+  const formatTimestamp = (timestamp: any) => {
+    if (!timestamp) return '';
+    
+    const now = new Date();
+    const date = timestamp.toDate();
+    const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+    
+    if (diffInSeconds < 60) return 'Just now';
+    if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
+    if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
+    return `${Math.floor(diffInSeconds / 86400)}d ago`;
+  };
+
+  // Add useEffect hook to load trending posts
+  useEffect(() => {
+    loadTrendingPosts();
+  }, []);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -1038,6 +1107,11 @@ const styles = StyleSheet.create({
   tooltipPositiontabContainer: {
     top: 330,
     left: spacing.lg,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 }); 
  

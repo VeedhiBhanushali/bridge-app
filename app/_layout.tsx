@@ -9,6 +9,7 @@ import { auth } from '@/lib/firebase'; // Import directly without renaming
 import { signOut, Auth, onAuthStateChanged } from 'firebase/auth';
 import { Alert, Platform, View, ActivityIndicator, Text, Image, StyleSheet } from 'react-native';
 import { colors, spacing } from '@/lib/theme';
+import { MenuProvider } from 'react-native-popup-menu';
 
 // Declare auth as Auth type
 const typedAuth = auth as Auth;
@@ -321,24 +322,26 @@ export default function RootLayout() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      {!hasEffectiveUser ? (
-        // Show the welcome/index page for unauthenticated users
-        <Stack.Screen name="index" />
-      ) : !effectiveStage ? (
-        // Quiz group - for new users
-        <Stack.Screen name="(quiz)" />
-      ) : effectiveStage === 'APPLYING' ? (
-        // Applying stage group
-        <Stack.Screen name="(applying)" />
-      ) : effectiveStage === 'ADMITTED' ? (
-        // Admitted stage group
-        <Stack.Screen name="(admitted)" />
-      ) : (
-        // Studying stage group (default)
-        <Stack.Screen name="(studying)" />
-      )}
-    </Stack>
+    <MenuProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        {!hasEffectiveUser ? (
+          // Show the welcome/index page for unauthenticated users
+          <Stack.Screen name="index" />
+        ) : !effectiveStage ? (
+          // Quiz group - for new users
+          <Stack.Screen name="(quiz)" />
+        ) : effectiveStage === 'APPLYING' ? (
+          // Applying stage group
+          <Stack.Screen name="(applying)" />
+        ) : effectiveStage === 'ADMITTED' ? (
+          // Admitted stage group
+          <Stack.Screen name="(admitted)" />
+        ) : (
+          // Studying stage group (default)
+          <Stack.Screen name="(studying)" />
+        )}
+      </Stack>
+    </MenuProvider>
   );
 } 
 

@@ -75,6 +75,7 @@ export default function StudyingLayout() {
           ),
         }}
       />
+      <Tabs.Screen name="timeline" options={{ href: null }} />
     </Tabs>
   );
 } 

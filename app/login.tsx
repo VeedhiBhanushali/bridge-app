@@ -231,16 +231,6 @@ export default function Login() {
             </Text>
           </Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={styles.resetContainer} 
-          onPress={() => router.push('/reset')}
-          disabled={isLoading}
-        >
-          <Text style={styles.resetText}>
-            Having trouble logging in? <Text style={styles.resetAction}>Reset App</Text>
-          </Text>
-        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -342,18 +332,6 @@ const styles = StyleSheet.create({
   },
   switchAction: {
     color: colors.primary,
-    fontWeight: '600',
-  },
-  resetContainer: {
-    marginTop: spacing.md,
-    alignItems: 'center',
-  },
-  resetText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-  },
-  resetAction: {
-    color: '#E53935',
     fontWeight: '600',
   },
 }); 

@@ -370,30 +370,6 @@ export default function AdmittedTimeline() {
             ))}
           </View>
         </ScrollView>
-
-        {/* Bottom Navigation */}
-        <View style={styles.bottomNav}>
-          <TouchableOpacity 
-            style={styles.navItem}
-            onPress={() => router.push("/(admitted)")}
-          >
-            <Ionicons name="home-outline" size={24} color={colors.gray400} />
-            <Text style={styles.navTextInactive}>Home</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.navItem}
-          >
-            <Ionicons name="time" size={24} color={colors.primary} />
-            <Text style={styles.navText}>Timeline</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.navItem}
-            onPress={() => router.push("/(admitted)/community")}
-          >
-            <Ionicons name="people-outline" size={24} color={colors.gray400} />
-            <Text style={styles.navTextInactive}>Community</Text>
-          </TouchableOpacity>
-        </View>
       </SafeAreaView>
     </View>
   );
@@ -566,27 +542,6 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 14,
     textDecorationLine: 'underline',
-  },
-  bottomNav: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.gray100,
-    backgroundColor: colors.white,
-  },
-  navItem: {
-    alignItems: 'center',
-  },
-  navText: {
-    fontSize: 12,
-    color: colors.primary,
-    marginTop: spacing.xs,
-  },
-  navTextInactive: {
-    fontSize: 12,
-    color: colors.gray400,
-    marginTop: spacing.xs,
   },
 }); 
  

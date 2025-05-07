@@ -312,20 +312,37 @@ export interface Post {
   authorName: string;
   title: string;
   content: string;
-  timestamp: any;
+  category: 'Introduce Yourself' | 'SJSU' | 'General';
+  timestamp: Timestamp;
   likes: string[];
   comments: Comment[];
-  category?: 'General' | 'Introduce Yourself' | 'SJSU';
+  imageUrl?: string;
+  postType?: 'professional' | 'non-professional';
 }
 
 // Post functions
-export const createPost = async (post: Omit<Post, 'id' | 'timestamp' | 'likes' | 'comments'>) => {
-  return addDoc(postsRef, {
-    ...post,
-    timestamp: serverTimestamp(),
-    likes: [],
-    comments: []
-  });
+export const createPost = async (postData: {
+  authorId: string;
+  authorName: string;
+  title: string;
+  content: string;
+  category: 'Introduce Yourself' | 'SJSU' | 'General';
+  imageUrl?: string;
+  postType?: 'professional' | 'non-professional';
+}): Promise<string> => {
+  try {
+    const timestamp = serverTimestamp();
+    const newPostRef = await addDoc(collection(db, 'posts'), {
+      ...postData,
+      timestamp,
+      likes: [],
+      comments: []
+    });
+    return newPostRef.id;
+  } catch (error) {
+    console.error('Error creating post:', error);
+    throw error;
+  }
 };
 
 export const getPosts = async () => {
@@ -337,19 +354,72 @@ export const getPosts = async () => {
   })) as Post[];
 };
 
-export const toggleLike = async (postId: string, userId: string) => {
-  const postRef = doc(db, 'posts', postId);
-  const post = (await getDocs(query(collection(db, 'posts')))).docs
-    .find(doc => doc.id === postId);
-  
-  if (post?.data().likes.includes(userId)) {
-    await updateDoc(postRef, {
-      likes: arrayRemove(userId)
-    });
-  } else {
-    await updateDoc(postRef, {
-      likes: arrayUnion(userId)
-    });
+export const toggleLike = async (postId: string, userId: string): Promise<string[]> => {
+  try {
+    // Input validation
+    if (!postId || !userId) {
+      console.error('toggleLike error: Missing required parameters', { postId, userId });
+      throw new Error('Missing required parameters');
+    }
+
+    console.log(`toggleLike: Processing request for post ${postId} from user ${userId}`);
+    
+    // Get the post document reference
+    const postRef = doc(db, 'posts', postId);
+    
+    // Get the current post data
+    const postDoc = await getDoc(postRef);
+    
+    if (!postDoc.exists()) {
+      console.error(`toggleLike error: Post ${postId} not found`);
+      throw new Error('Post not found');
+    }
+    
+    const postData = postDoc.data();
+    const likes = postData.likes || [];
+    
+    console.log(`toggleLike: Current likes count: ${likes.length}, checking if user ${userId} is included`);
+    
+    // Check if user already liked the post
+    const userLiked = likes.includes(userId);
+    console.log(`toggleLike: User has ${userLiked ? 'already liked' : 'not liked'} this post`);
+    
+    let updatedLikes;
+    
+    if (userLiked) {
+      // User already liked the post, so remove their like
+      console.log(`toggleLike: Removing like for user ${userId}`);
+      await updateDoc(postRef, {
+        likes: arrayRemove(userId)
+      });
+      
+      // Return the updated likes array (without the user's ID)
+      updatedLikes = likes.filter((id: string) => id !== userId);
+    } else {
+      // User hasn't liked the post, so add their like
+      console.log(`toggleLike: Adding like for user ${userId}`);
+      await updateDoc(postRef, {
+        likes: arrayUnion(userId)
+      });
+      
+      // Log this activity for recommendations
+      await logUserActivity(userId, 'post_like', {
+        postId: postId,
+        category: postData.category,
+        action: 'like',
+        timestamp: new Date()
+      });
+      
+      // Return the updated likes array (with the user's ID added)
+      updatedLikes = [...likes, userId];
+    }
+    
+    console.log(`toggleLike: Operation successful, new likes count: ${updatedLikes.length}`);
+    return updatedLikes;
+  } catch (error) {
+    console.error('Error toggling like on post:', error);
+    // Re-throw to allow the UI to handle the error
+    throw error;
   }
 };
 
@@ -357,21 +427,6 @@ export const addComment = async (
   postId: string,
   comment: Omit<Comment, 'id' | 'timestamp'>
 ) => {
-  const postRef = doc(db, 'posts', postId);
-  const newComment = {
-    ...comment,
-    id: Math.random().toString(36).substr(2, 9),
-    timestamp: Timestamp.now()
-  };
-  
-  await updateDoc(postRef, {
-    comments: arrayUnion(newComment)
-  });
-  
-  return newComment;
-};
-
-export const toggleCommentLike = async (postId: string, commentId: string, userId: string) => {
   try {
     const postRef = doc(db, 'posts', postId);
     const postDoc = await getDoc(postRef);
@@ -379,30 +434,88 @@ export const toggleCommentLike = async (postId: string, commentId: string, userI
     if (!postDoc.exists()) {
       throw new Error('Post not found');
     }
+    
+    const postData = postDoc.data();
+    const newComment = {
+      ...comment,
+      id: Math.random().toString(36).substr(2, 9),
+      timestamp: Timestamp.now()
+    };
+    
+    await updateDoc(postRef, {
+      comments: arrayUnion(newComment)
+    });
+    
+    // Log this activity for recommendations
+    await logUserActivity(comment.authorId, 'post_comment', {
+      postId: postId,
+      commentId: newComment.id,
+      category: postData.category,
+      action: 'comment',
+      timestamp: new Date()
+    });
+    
+    return newComment;
+  } catch (error) {
+    console.error('Error adding comment:', error);
+    throw error;
+  }
+};
+
+export const toggleCommentLike = async (postId: string, commentId: string, userId: string): Promise<string[]> => {
+  try {
+    // Input validation
+    if (!postId || !commentId || !userId) {
+      console.error('toggleCommentLike error: Missing required parameters', { postId, commentId, userId });
+      throw new Error('Missing required parameters');
+    }
+
+    console.log(`toggleCommentLike: Processing request for comment ${commentId} on post ${postId} from user ${userId}`);
+    
+    const postRef = doc(db, 'posts', postId);
+    const postDoc = await getDoc(postRef);
+    
+    if (!postDoc.exists()) {
+      console.error(`toggleCommentLike error: Post ${postId} not found`);
+      throw new Error('Post not found');
+    }
 
     const post = postDoc.data() as Post;
     const commentIndex = post.comments.findIndex(c => c.id === commentId);
     
     if (commentIndex === -1) {
+      console.error(`toggleCommentLike error: Comment ${commentId} not found in post ${postId}`);
       throw new Error('Comment not found');
     }
 
     const comment = post.comments[commentIndex];
     const likes = comment.likes || [];
-    const userLikeIndex = likes.indexOf(userId);
+    
+    console.log(`toggleCommentLike: Current likes count: ${likes.length}, checking if user ${userId} is included`);
+    
+    const userLiked = likes.includes(userId);
+    console.log(`toggleCommentLike: User has ${userLiked ? 'already liked' : 'not liked'} this comment`);
 
-    if (userLikeIndex === -1) {
-      likes.push(userId);
-    } else {
-      likes.splice(userLikeIndex, 1);
-    }
+    // Create a new likes array based on whether the user has already liked the comment
+    const updatedLikes = userLiked
+      ? likes.filter((id: string) => id !== userId)
+      : [...likes, userId];
 
+    console.log(`toggleCommentLike: ${userLiked ? 'Removing' : 'Adding'} like for user ${userId}`);
+    
+    // Update the comment with the new likes array
     post.comments[commentIndex] = {
       ...comment,
-      likes
+      likes: updatedLikes
     };
 
+    // Update the post document in Firestore
     await updateDoc(postRef, { comments: post.comments });
+    
+    console.log(`toggleCommentLike: Operation successful, new likes count: ${updatedLikes.length}`);
+    
+    // Return the updated likes array
+    return updatedLikes;
   } catch (error) {
     console.error('Error toggling comment like:', error);
     throw error;
@@ -958,7 +1071,7 @@ export const getUserFavoriteDiscoveryItems = async (userId: string): Promise<Dis
  */
 export const logUserActivity = async (
   userId: string, 
-  activityType: 'quiz_response' | 'checklist_item' | 'chat' | 'page_view' | 'feature_use',
+  activityType: 'quiz_response' | 'checklist_item' | 'chat' | 'page_view' | 'feature_use' | 'post_like' | 'post_comment' | 'post_view',
   data: any
 ): Promise<void> => {
   try {
@@ -1010,6 +1123,29 @@ export const logUserActivity = async (
         await updateDoc(userRef, {
           'appUsageStats.featuresUsed': arrayUnion(data.feature),
           lastActive: serverTimestamp()
+        });
+        break;
+      case 'post_like':
+        // Track post likes for recommendation
+        await updateDoc(userRef, {
+          'postActivity.likes': arrayUnion(data.postId),
+          'postActivity.categories': arrayUnion(data.category),
+          'postActivity.lastInteraction': serverTimestamp()
+        });
+        break;
+      case 'post_comment':
+        // Track post comments for recommendation
+        await updateDoc(userRef, {
+          'postActivity.comments': arrayUnion(data.postId),
+          'postActivity.categories': arrayUnion(data.category),
+          'postActivity.lastInteraction': serverTimestamp()
+        });
+        break;
+      case 'post_view':
+        // Track post views for recommendation
+        await updateDoc(userRef, {
+          'postActivity.views': arrayUnion(data.postId),
+          'postActivity.lastInteraction': serverTimestamp()
         });
         break;
     }
@@ -1131,4 +1267,474 @@ export const checkForRememberedUser = async () => {
   }
 };
 
+/**
+ * Gets post recommendations for a user based on their activity and interests,
+ * using a weighted scoring algorithm for personalization
+ * @param userId The user ID to get recommendations for
+ * @param limit The maximum number of recommendations to return
+ * @returns Array of recommended posts with personalized ranking
+ */
+export const getRecommendedPosts = async (userId: string, limit: number = 5): Promise<Post[]> => {
+  try {
+    if (!userId) {
+      console.error('Cannot get recommendations: No user ID provided');
+      return [];
+    }
+    
+    // Use cached recommendations if available in the last 5 minutes
+    const cacheKey = `user_recommendations_${userId}`;
+    try {
+      const cachedData = await AsyncStorage.getItem(cacheKey);
+      if (cachedData) {
+        const { recommendations, timestamp } = JSON.parse(cachedData);
+        const cacheAge = Date.now() - timestamp;
+        const CACHE_TTL = 5 * 60 * 1000; // 5 minutes in milliseconds
+        
+        if (cacheAge < CACHE_TTL) {
+          const cacheAgeSeconds = Math.floor(cacheAge / 1000);
+          console.log(`Using cached recommendations for user ${userId}, age: ${cacheAgeSeconds}s`);
+          return recommendations;
+        }
+      }
+    } catch (cacheError) {
+      // Continue if cache read fails
+      console.log('Cache miss or error, generating fresh recommendations');
+    }
+    
+    // Get user profile to check interests and activity
+    const userRef = doc(db, 'users', userId);
+    const userDoc = await getDoc(userRef);
+    
+    if (!userDoc.exists()) {
+      console.error(`User ${userId} not found`);
+      return [];
+    }
+    
+    const userData = userDoc.data();
+    const userInterests = userData.interests || [];
+    const userMajor = userData.major || '';
+    const userQuizResponses = userData.quizResponses || {};
+    const userPostActivity = userData.postActivity || {};
+    const likedPosts = userPostActivity.likes || [];
+    const commentedPosts = userPostActivity.comments || [];
+    const viewedPosts = userPostActivity.views || [];
+    const interactedCategories = userPostActivity.categories || [];
+    
+    // Get all posts - we'll manually score and sort them
+    // This approach gives us more flexibility than complex queries
+    // In the future, consider pagination or query limits if post count grows very large
+    const q = query(postsRef, orderBy('timestamp', 'desc'));
+    const snapshot = await getDocs(q);
+    const posts = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }) as Post)
+      .slice(0, 100); // Limit to latest 100 posts in memory for scalability
+    
+    // Get current timestamp for recency calculations
+    const now = Date.now();
+    
+    // Score each post based on multiple factors
+    const scoredPosts = posts.map(post => {
+      // Skip posts the user has already created
+      if (post.authorId === userId) {
+        return { post, score: -1 }; // Negative score will filter these out
+      }
+      
+      // Base score starts at zero
+      let score = 0;
+      
+      // === RECENCY FACTOR (25% weight) ===
+      // Posts from the last 24 hours get highest score, decreasing over time
+      const postTime = post.timestamp.toDate().getTime();
+      const ageInHours = (now - postTime) / (1000 * 60 * 60);
+      
+      if (ageInHours < 24) {
+        score += 25; // Last 24 hours (max score)
+      } else if (ageInHours < 72) {
+        score += 18; // Last 3 days
+      } else if (ageInHours < 168) {
+        score += 10; // Last week
+      } else {
+        score += 5; // Older posts
+      }
+      
+      // === ENGAGEMENT FACTOR (30% weight) ===
+      // More likes and comments mean higher quality content
+      const likeCount = post.likes?.length || 0;
+      const commentCount = post.comments?.length || 0;
+      
+      // Scale engagement: 0-5 likes = 5 points, 5-10 = 10 points, 10-20 = 15 points, 20+ = 20 points
+      if (likeCount >= 20) score += 15;
+      else if (likeCount >= 10) score += 12;
+      else if (likeCount >= 5) score += 8;
+      else if (likeCount > 0) score += 4;
+      
+      // Comments are weighted slightly more as they represent deeper engagement
+      if (commentCount >= 15) score += 15;
+      else if (commentCount >= 8) score += 12;
+      else if (commentCount >= 3) score += 8;
+      else if (commentCount > 0) score += 4;
+      
+      // === IMAGE FACTOR (15% weight) ===
+      // Prioritize posts with images
+      if (post.imageUrl) {
+        score += 15; // Significant boost for posts with images
+      }
+      
+      // === PERSONALIZATION FACTOR (30% weight) ===
+      // Check if post category matches user interests or interaction history
+      if (post.category && interactedCategories.includes(post.category)) {
+        score += 15; // User has interacted with this category before
+      }
+      
+      if (post.category && userInterests.some((interest: string) => 
+          typeof interest === 'string' && 
+          typeof post.category === 'string' && 
+          interest.toLowerCase() === post.category.toLowerCase()
+      )) {
+        score += 15; // Post category matches user interests
+      }
+      
+      // Check if post content contains user's major (with safe type checking)
+      if (userMajor && post.title && post.content && typeof userMajor === 'string') {
+        const userMajorLower = userMajor.toLowerCase();
+        const postTitleLower = typeof post.title === 'string' ? post.title.toLowerCase() : '';
+        const postContentLower = typeof post.content === 'string' ? post.content.toLowerCase() : '';
+        
+        if (postTitleLower.includes(userMajorLower) || postContentLower.includes(userMajorLower)) {
+          score += 10; // Post is relevant to user's major
+        }
+      }
+      
+      // Add scores for posts that match user's quiz preferences (with type checking)
+      if (userQuizResponses.preferredTopics) {
+        const preferredTopics = userQuizResponses.preferredTopics;
+        if (Array.isArray(preferredTopics) && post.title && post.content) {
+          const postTitleLower = typeof post.title === 'string' ? post.title.toLowerCase() : '';
+          const postContentLower = typeof post.content === 'string' ? post.content.toLowerCase() : '';
+          
+          for (const topic of preferredTopics) {
+            if (typeof topic === 'string') {
+              const topicLower = topic.toLowerCase();
+              if (postTitleLower.includes(topicLower) || postContentLower.includes(topicLower)) {
+                score += 5; // Post matches a preferred topic from quiz
+                break;
+              }
+            }
+          }
+        }
+      }
+      
+      // Check if user has already interacted with this post
+      if (likedPosts.includes(post.id)) {
+        score = -1; // Skip posts user has already liked
+      } else if (commentedPosts.includes(post.id)) {
+        score = -1; // Skip posts user has already commented on
+      } else if (viewedPosts.includes(post.id)) {
+        score -= 10; // Reduce score for posts user has already viewed (but still might show)
+      }
+      
+      return { post, score };
+    });
+    
+    // Filter out posts with negative scores and sort by score (highest first)
+    const recommendations = scoredPosts
+      .filter(item => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map(item => item.post);
+    
+    // If we don't have enough recommendations, add some recent posts
+    if (recommendations.length < limit) {
+      const recentPosts = posts
+        .filter(post => 
+          post.authorId !== userId && 
+          !recommendations.some(r => r.id === post.id) &&
+          !likedPosts.includes(post.id) &&
+          !commentedPosts.includes(post.id)
+        )
+        .slice(0, limit - recommendations.length);
+      
+      recommendations.push(...recentPosts);
+    }
+    
+    // Cache recommendations for future use
+    try {
+      await AsyncStorage.setItem(cacheKey, JSON.stringify({
+        recommendations,
+        timestamp: Date.now()
+      }));
+    } catch (cacheError) {
+      console.error('Error caching recommendations:', cacheError);
+    }
+    
+    console.log(`Generated ${recommendations.length} personalized recommendations for user ${userId}`);
+    return recommendations;
+  } catch (error) {
+    console.error('Error getting recommended posts:', error);
+    return [];
+  }
+};
+
+/**
+ * Creates several test posts with varying attributes for testing the recommendation algorithm
+ * @returns Array of created post IDs
+ */
+export const createTestPosts = async (): Promise<string[]> => {
+  try {
+    const postIds: string[] = [];
+    
+    // Test post 1: Recent post about computer science
+    const post1Id = await createPost({
+      authorId: "test_author_1",
+      authorName: "Test CS Professor",
+      title: "Computer Science Career Paths in 2023",
+      content: "Looking to start a career in Computer Science? Here are the top 5 paths to consider in 2023: AI/ML Engineering, Cybersecurity, Full-stack Development, Data Science, and DevOps.",
+      category: "General"
+    });
+    postIds.push(post1Id);
+    
+    // Test post 2: Recent post about student life
+    const post2Id = await createPost({
+      authorId: "test_author_2",
+      authorName: "Campus Guide",
+      title: "Finding the Perfect Student Housing Near SJSU",
+      content: "Housing can make or break your university experience. Here are some tips for finding affordable and convenient housing options near San Jose State University campus.",
+      category: "SJSU"
+    });
+    postIds.push(post2Id);
+    
+    // Test post 3: Older post with many likes
+    const post3Id = await createPost({
+      authorId: "test_author_3",
+      authorName: "International Student Advisor",
+      title: "Introduction: New to the United States",
+      content: "As an international student arriving in the US for the first time, there are many cultural differences and challenges you might face. Here's a comprehensive guide to help you adjust.",
+      category: "Introduce Yourself"
+    });
+    postIds.push(post3Id);
+    
+    // Add likes to the third post to make it seem popular
+    for (let i = 1; i <= 25; i++) {
+      const testUserId = `test_user_${i}`;
+      await updateDoc(doc(db, 'posts', post3Id), {
+        likes: arrayUnion(testUserId)
+      });
+    }
+    
+    // Test post 4: Recent post about engineering
+    const post4Id = await createPost({
+      authorId: "test_author_4",
+      authorName: "Engineering Faculty",
+      title: "Latest Trends in Mechanical Engineering",
+      content: "The field of Mechanical Engineering is evolving rapidly with new technologies. Learn about the latest trends including sustainable design, robotics integration, and advanced materials.",
+      category: "General"
+    });
+    postIds.push(post4Id);
+    
+    // Add some likes and comments to the fourth post
+    for (let i = 1; i <= 8; i++) {
+      const testUserId = `test_user_${i}`;
+      await updateDoc(doc(db, 'posts', post4Id), {
+        likes: arrayUnion(testUserId)
+      });
+      
+      if (i <= 5) {
+        // Add test comments
+        const newComment = {
+          id: `test_comment_${i}`,
+          text: `This is really helpful information for engineering students! Comment ${i}`,
+          authorId: testUserId,
+          authorName: `Test User ${i}`,
+          timestamp: Timestamp.now()
+        };
+        
+        await updateDoc(doc(db, 'posts', post4Id), {
+          comments: arrayUnion(newComment)
+        });
+      }
+    }
+    
+    console.log(`Created ${postIds.length} test posts with varying attributes`);
+    return postIds;
+  } catch (error) {
+    console.error('Error creating test posts:', error);
+    return [];
+  }
+};
+
+/**
+ * Updates a user's post view history by tracking when they view a post
+ * @param userId The user ID
+ * @param postId The post ID that was viewed
+ */
+export const trackPostView = async (userId: string, postId: string): Promise<void> => {
+  try {
+    if (!userId || !postId) return;
+    
+    const postRef = doc(db, 'posts', postId);
+    const postDoc = await getDoc(postRef);
+    
+    if (!postDoc.exists()) return;
+    
+    const postData = postDoc.data();
+    
+    // Log the view activity
+    await logUserActivity(userId, 'post_view', {
+      postId,
+      category: postData.category,
+      action: 'view',
+      timestamp: new Date()
+    });
+    
+  } catch (error) {
+    console.error('Error tracking post view:', error);
+  }
+};
+
+/**
+ * Gets trending posts with image prioritization for better feed display
+ * Designed for scalability with growing user and post data
+ * @param options Configuration options for trending algorithm 
+ * @returns Array of trending posts
+ */
+export const getTrendingPosts = async (options: {
+  limit?: number;
+  excludePostIds?: string[];
+  prioritizeImages?: boolean;
+  timeWindow?: 'day' | 'week' | 'month' | 'all';
+} = {}): Promise<Post[]> => {
+  try {
+    const {
+      limit = 10,
+      excludePostIds = [],
+      prioritizeImages = true,
+      timeWindow = 'week'
+    } = options;
+    
+    // Calculate the timestamp for filtering by time window
+    const now = Timestamp.now();
+    let timeFilter = now;
+    
+    switch (timeWindow) {
+      case 'day':
+        timeFilter = Timestamp.fromDate(new Date(Date.now() - 24 * 60 * 60 * 1000));
+        break;
+      case 'week':
+        timeFilter = Timestamp.fromDate(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
+        break;
+      case 'month':
+        timeFilter = Timestamp.fromDate(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
+        break;
+      case 'all':
+        // No filter, get all posts
+        break;
+    }
+    
+    // For scalability, create two separate queries
+    // 1. Get posts with images (prioritized if requested)
+    // 2. Get posts without images
+    // Then combine and sort based on engagement
+    
+    // Base query filters by time window if specified
+    let baseQuery;
+    if (timeWindow !== 'all') {
+      baseQuery = query(
+        postsRef,
+        where('timestamp', '>=', timeFilter),
+        orderBy('timestamp', 'desc')
+      );
+    } else {
+      baseQuery = query(postsRef, orderBy('timestamp', 'desc'));
+    }
+    
+    // Execute the query to get all potential posts
+    const snapshot = await getDocs(baseQuery);
+    const posts = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }) as Post)
+      .filter(post => !excludePostIds.includes(post.id))
+      .slice(0, Math.min(100, limit * 2)); // Get more posts than needed to allow for filtering, but limit for scalability
+    
+    // Calculate trending score for each post
+    const scoredPosts = posts.map(post => {
+      // Engagement metrics
+      const likeCount = post.likes?.length || 0;
+      const commentCount = post.comments?.length || 0;
+      
+      // Base engagement score
+      let engagementScore = likeCount * 2 + commentCount * 3;
+      
+      // Recency boost: newer posts get a boost to counter the advantage of older posts
+      // that have had more time to accumulate engagement
+      const postAge = (now.toMillis() - post.timestamp.toMillis()) / (1000 * 60 * 60); // hours
+      let recencyMultiplier = 1.0;
+      
+      if (postAge < 24) {
+        recencyMultiplier = 1.5; // 50% boost for posts less than 24 hours old
+      } else if (postAge < 72) {
+        recencyMultiplier = 1.3; // 30% boost for posts 1-3 days old
+      }
+      
+      // Apply recency boost
+      let trendingScore = engagementScore * recencyMultiplier;
+      
+      // Image boost if enabled
+      if (prioritizeImages && post.imageUrl) {
+        trendingScore *= 1.25; // 25% boost for posts with images
+      }
+      
+      return { post, trendingScore };
+    });
+    
+    // Sort by trending score and take the top posts
+    let result = scoredPosts
+      .sort((a, b) => b.trendingScore - a.trendingScore)
+      .slice(0, limit)
+      .map(item => item.post);
+    
+    // If prioritizeImages is true and we have image posts, ensure at least 40% of results have images 
+    // This ensures a visually appealing feed
+    if (prioritizeImages) {
+      const postsWithImages = result.filter(post => post.imageUrl);
+      const postsWithoutImages = result.filter(post => !post.imageUrl);
+      
+      // If we don't have enough image posts in the result
+      if (postsWithImages.length < Math.ceil(limit * 0.4)) {
+        // Find additional image posts that weren't included in the top trending
+        const additionalImagePosts = posts
+          .filter(post => 
+            post.imageUrl && 
+            !result.some(r => r.id === post.id) &&
+            !excludePostIds.includes(post.id)
+          )
+          .sort((a, b) => {
+            // Sort by engagement for these additional posts
+            const aEngagement = (a.likes?.length || 0) + (a.comments?.length || 0);
+            const bEngagement = (b.likes?.length || 0) + (b.comments?.length || 0);
+            return bEngagement - aEngagement;
+          })
+          .slice(0, Math.ceil(limit * 0.4) - postsWithImages.length);
+        
+        if (additionalImagePosts.length > 0) {
+          // Remove some non-image posts to make room for additional image posts
+          const postsToKeep = postsWithoutImages.slice(
+            0, 
+            Math.min(limit - postsWithImages.length - additionalImagePosts.length, postsWithoutImages.length)
+          );
+          
+          // Reconstruct the result with a good mix of image and non-image posts
+          result = [...postsWithImages, ...additionalImagePosts, ...postsToKeep];
+        }
+      }
+    }
+    
+    console.log(`Generated ${result.length} trending posts (${result.filter(p => p.imageUrl).length} with images)`);
+    return result;
+    
+  } catch (error) {
+    console.error('Error getting trending posts:', error);
+    return [];
+  }
+};
+
+// Export default must be the last line
 export default app; 

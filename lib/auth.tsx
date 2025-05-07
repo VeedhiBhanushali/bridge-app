@@ -70,6 +70,32 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
   const router = useRouter();
   const segments = useSegments();
 
+  // Add this at the top level of the component to handle local user data
+  const [localUserData, setLocalUserData] = useState<any>(null);
+
+  // Add this useEffect to load local user data from AsyncStorage
+  useEffect(() => {
+    const loadLocalUserData = async () => {
+      if (authState.hasStoredUser && authState.storedUserId && !authState.user) {
+        try {
+          const userDataStr = await AsyncStorage.getItem('userData');
+          if (userDataStr) {
+            const parsedData = JSON.parse(userDataStr);
+            console.log('Loaded local user data from AsyncStorage:', parsedData.email || 'unknown');
+            setLocalUserData(parsedData);
+        }
+        } catch (error) {
+          console.error('Error loading local user data:', error);
+}
+      } else if (authState.user) {
+        // Clear local user data when we have a Firebase user
+        setLocalUserData(null);
+      }
+    };
+    
+    loadLocalUserData();
+  }, [authState.hasStoredUser, authState.storedUserId, authState.user]);
+
   // IMMEDIATELY check AsyncStorage for stored user on app initialization
   useEffect(() => {
     const initializeAuth = async () => {
@@ -147,7 +173,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
             }
           } else {
             console.log('NO STORED USER ID FOUND - will check Firebase auth state');
-          }
+        }
         }
         
         // Check all important status flags
@@ -218,7 +244,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
             uid: firebaseUser.uid,
             email: firebaseUser.email,
             displayName: firebaseUser.displayName
-          }));
+        }));
           console.log('User data stored in AsyncStorage');
 
           // Store auth token for potential session recovery
@@ -241,27 +267,34 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
             storedUserId: firebaseUser.uid
           }));
           
-          // Fetch user profile from Firestore
+          // Fetch user profile from Firestore immediately
           try {
+            console.log('Fetching user profile from Firestore after auth state change');
             const userDocRef = doc(db, 'users', firebaseUser.uid);
             const userDoc = await getDoc(userDocRef);
             
             if (userDoc.exists()) {
-              setUserProfile(userDoc.data() as UserProfile);
+              const profileData = userDoc.data() as UserProfile;
+              setUserProfile(profileData);
+              console.log('Successfully loaded user profile from Firestore on auth state change');
+              
+              // Update AsyncStorage with any information from Firestore that might differ
+              if (profileData.stage) {
+                await AsyncStorage.setItem('selectedStage', profileData.stage);
+                console.log('Saved stage from Firestore to AsyncStorage:', profileData.stage);
+              }
             } else {
-              // Create user profile if it doesn't exist
-              await initializeUserProfile(
-                firebaseUser.uid,
-                firebaseUser.email || '',
-                firebaseUser.displayName || 'New User'
-              );
+              console.log('User authenticated but no Firestore profile found');
             }
-          } catch (error) {
-            console.error('Error fetching user profile:', error);
+          } catch (firestoreError) {
+            console.error('Error fetching Firestore profile on auth state change:', firestoreError);
           }
-        } catch (error) {
-          console.error('Error storing user data in AsyncStorage:', error);
-          // Still update the auth state with the Firebase user
+          
+        } catch (asyncError) {
+          console.error('Error storing user data in AsyncStorage:', asyncError);
+          
+          // Even if AsyncStorage fails, still update the auth state with the user
+          // This ensures the app still works even if storage fails
           setAuthState(prev => ({
             ...prev,
             user: firebaseUser,
@@ -269,13 +302,16 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
           }));
         }
       } else {
-        // No Firebase user
-        // Check if we have a remembered user before clearing state
-        const rememberedUser = await AsyncStorage.getItem('rememberMe');
-        const shouldClearStorage = await AsyncStorage.getItem('shouldClearAuthStorageOnSignOut');
+        // No user from Firebase
+        console.log('Firebase auth returned null user');
         
-        if (shouldClearStorage === 'true' || rememberedUser !== 'true') {
-          // If explicitly signing out or no remembered user, clear auth state
+        // Check if we cleared auth storage on signout or still want to remember the user
+        const shouldClearStorage = await AsyncStorage.getItem('shouldClearAuthStorageOnSignOut');
+        const rememberedUser = await AsyncStorage.getItem('rememberMe');
+        
+        if (shouldClearStorage === 'true') {
+          console.log('Clearing auth storage as requested');
+          // If we should clear storage, update auth state to indicate no user
           setAuthState(prev => ({
             ...prev,
             user: null,
@@ -650,6 +686,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
   return (
     <AuthContext.Provider
       value={{
+        // Only pass the Firebase authenticated user
         user: authState.user,
       signIn, 
       signUp, 

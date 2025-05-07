@@ -28,8 +28,9 @@ import { getTutorialStatus, setTutorialCompleted } from '@/lib/tutorial';
 import { useEvents, formatEventDate, formatEventTime } from '@/lib/hooks/useEvents';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { db, getTrendingPosts, Post } from '@/lib/firebase';
 import { UserProfile } from '@/types/profile';
+import { getLiveBriSuggestion } from '@/lib/ai/getLiveBriSuggestion';
 
 const TABS = ['Personal', 'Career'] as const;
 
@@ -294,6 +295,15 @@ export default function StudyingHome() {
   const [highlightDimensions, setHighlightDimensions] = useState<HighlightDimensions | null>(null);
   const windowWidth = Dimensions.get('window').width;
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+  const [trendingPosts, setTrendingPosts] = useState<Post[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingProfessional, setTrendingProfessional] = useState<Post | null>(null);
+  const [trendingNonProfessional, setTrendingNonProfessional] = useState<Post | null>(null);
+  const [briSuggestion, setBriSuggestion] = useState<string>('');
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  
+  const PROFESSIONAL_CATEGORIES = ['General', 'SJSU']; // Professional categories
+  const NON_PROFESSIONAL_CATEGORIES = ['Introduce Yourself'];
   
   // Move the useEvents hook here at the top level
   const { events: upcomingEvents, loading: eventsLoading } = useEvents({ 
@@ -301,6 +311,35 @@ export default function StudyingHome() {
     upcoming: true,
     type: 'Technical'
   });
+
+  // Fetch user profile and Bri suggestion
+  useEffect(() => {
+    const fetchProfileAndSuggestion = async () => {
+      let profile: UserProfile | null = null;
+      if (user?.uid) {
+        const userDocRef = doc(db, 'users', user.uid);
+        const userDoc = await getDoc(userDocRef);
+        if (userDoc.exists()) {
+          profile = userDoc.data() as UserProfile;
+        }
+      } else {
+        const storedUserId = await AsyncStorage.getItem('currentUserId');
+        if (storedUserId) {
+          const userDocRef = doc(db, 'users', storedUserId);
+          const userDoc = await getDoc(userDocRef);
+          if (userDoc.exists()) {
+            profile = userDoc.data() as UserProfile;
+          }
+        }
+      }
+      setUserProfile(profile);
+      if (profile) {
+        const suggestion = await getLiveBriSuggestion(profile);
+        setBriSuggestion(suggestion);
+      }
+    };
+    fetchProfileAndSuggestion();
+  }, [user?.uid]);
 
   // Fetch user profile from Firestore and verify stage
   useEffect(() => {
@@ -464,6 +503,56 @@ export default function StudyingHome() {
     tooltipAnim.setValue(0);
   }, [tooltipAnim]);
 
+  const loadTrendingPosts = async () => {
+    try {
+      setTrendingLoading(true);
+      const posts = await getTrendingPosts({
+        limit: 20,
+        prioritizeImages: true,
+        timeWindow: 'week'
+      });
+      // Top professional post (prefer postType, fallback to category)
+      const professional = posts.find(post =>
+        (post.postType === 'professional') ||
+        (!post.postType && PROFESSIONAL_CATEGORIES.includes(post.category))
+      );
+      // All non-professional posts, sorted by trending score
+      const nonProfessionalPosts = posts.filter(
+        post => post.postType === 'non-professional' ||
+          (!post.postType && !PROFESSIONAL_CATEGORIES.includes(post.category))
+      );
+      // Prefer posts with images
+      let trendingNonProfessional = nonProfessionalPosts.find(post => post.imageUrl);
+      if (!trendingNonProfessional && nonProfessionalPosts.length > 0) {
+        trendingNonProfessional = nonProfessionalPosts[0];
+      }
+      setTrendingProfessional(professional || null);
+      setTrendingNonProfessional(trendingNonProfessional || null);
+    } catch (error) {
+      console.error('Error loading trending posts:', error);
+    } finally {
+      setTrendingLoading(false);
+    }
+  };
+
+  const formatTimestamp = (timestamp: any) => {
+    if (!timestamp) return '';
+    
+    const now = new Date();
+    const date = timestamp.toDate();
+    const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+    
+    if (diffInSeconds < 60) return 'Just now';
+    if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
+    if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
+    return `${Math.floor(diffInSeconds / 86400)}d ago`;
+  };
+
+  // Add useEffect hook to load trending posts
+  useEffect(() => {
+    loadTrendingPosts();
+  }, []);
+
   const renderPersonalTab = () => {
     // Remove the useEvents hook from here
     
@@ -595,32 +684,65 @@ export default function StudyingHome() {
 
           {/* Bri's Message */}
           <View style={[styles.card, styles.messageCard]}>
-            <View style={styles.messageHeader}>
+            <TouchableOpacity style={styles.messageHeader} onPress={() => router.push({ pathname: '/bri', params: { initialMessage: briSuggestion } })}>
               <Image 
                 source={require('@/assets/images/bri-avatar.png')}
                 style={styles.briAvatar}
               />
               <Text style={styles.messageText}>
-                We're having a club fair next week! Interested in getting involved?
+                {briSuggestion.includes('\n') ? (
+                  briSuggestion.split('\n').map((line, idx) => (
+                    <Text key={idx} style={idx === 0 ? styles.messageText : [styles.messageText, { color: colors.primary }]}>{line}{'\n'}</Text>
+                  ))
+                ) : briSuggestion}
               </Text>
-            </View>
+            </TouchableOpacity>
           </View>
 
           {/* Trending Posts */}
           <View style={styles.trendingSection}>
             <Text style={styles.sectionTitle}>Trending Posts</Text>
-            <TouchableOpacity style={[styles.card, styles.trendingCard]} onPress={() => router.push('/feed')}>
-              <View style={styles.trendingContent}>
-                <Image 
-                  source={require('@/assets/images/coding.jpeg')}
-                  style={styles.trendingImage}
-                />
-                <View style={styles.trendingTextContainer}>
-                  <Text style={styles.trendingTitle}>Software Intern Opportunity</Text>
-                  <Text style={styles.trendingTime}>2 hours ago • 4 comments</Text>
-                </View>
+            {trendingLoading ? (
+              <View style={styles.eventsLoadingContainer}>
+                <ActivityIndicator size="small" color={colors.primary} />
               </View>
-            </TouchableOpacity>
+            ) : trendingNonProfessional ? (
+              <TouchableOpacity 
+                style={[styles.card, styles.trendingCard]} 
+                onPress={() => router.push('/feed')}
+              >
+                <View style={styles.trendingContent}>
+                  <Image 
+                    source={{ uri: trendingNonProfessional.imageUrl }}
+                    style={styles.trendingImage}
+                  />
+                  <View style={styles.trendingTextContainer}>
+                    <Text style={styles.trendingTitle}>
+                      {trendingNonProfessional.title}
+                    </Text>
+                    <Text style={styles.trendingTime}>
+                      {formatTimestamp(trendingNonProfessional.timestamp)} • {trendingNonProfessional.comments?.length || 0} comments
+                    </Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity 
+                style={[styles.card, styles.trendingCard]} 
+                onPress={() => router.push('/feed')}
+              >
+                <View style={styles.trendingContent}>
+                  <Image 
+                    source={require('@/assets/images/coding.jpeg')}
+                    style={styles.trendingImage}
+                  />
+                  <View style={styles.trendingTextContainer}>
+                    <Text style={styles.trendingTitle}>Explore Community Posts</Text>
+                    <Text style={styles.trendingTime}>Join the conversation</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -763,32 +885,52 @@ export default function StudyingHome() {
           {/* What's Happening */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>What's Happening</Text>
-            <TouchableOpacity style={[styles.card, styles.postCard]}>
-              <View style={styles.postHeader}>
-                <Image 
-                  source={require('@/assets/images/bri-avatar.png')}
-                  style={styles.postAvatar}
-                />
-                <View style={styles.postHeaderText}>
-                  <Text style={styles.postAuthor}>Sarah Johnson</Text>
-                  <Text style={styles.postTitle}>Internship Experience at Google</Text>
-                  <Text style={styles.postPreview}>Here are some tips for anyone applyi...</Text>
-                </View>
+            {trendingLoading ? (
+              <View style={styles.eventsLoadingContainer}>
+                <ActivityIndicator size="small" color={colors.primary} />
               </View>
-              <View style={styles.postActions}>
-                <View style={styles.postAction}>
-                  <Ionicons name="thumbs-up" size={20} color={colors.primary} />
-                  <Text style={styles.postActionText}>32</Text>
+            ) : trendingProfessional ? (
+              <TouchableOpacity style={[styles.card, styles.postCard]} onPress={() => router.push('/feed')}>
+                <View style={styles.postHeader}>
+                  <Image 
+                    source={require('@/assets/images/bri-avatar.png')}
+                    style={styles.postAvatar}
+                  />
+                  <View style={styles.postHeaderText}>
+                    <Text style={styles.postAuthor}>{trendingProfessional.authorName}</Text>
+                    <Text style={styles.postTitle}>{trendingProfessional.title}</Text>
+                    <Text style={styles.postPreview}>{trendingProfessional.content?.slice(0, 40) + '...'}</Text>
+                  </View>
                 </View>
-                <View style={styles.postAction}>
-                  <Ionicons name="chatbubble-outline" size={20} color={colors.gray500} />
-                  <Text style={styles.postActionText}>8</Text>
+                <View style={styles.postActions}>
+                  <View style={styles.postAction}>
+                    <Ionicons name="thumbs-up" size={20} color={colors.primary} />
+                    <Text style={styles.postActionText}>{trendingProfessional.likes?.length || 0}</Text>
+                  </View>
+                  <View style={styles.postAction}>
+                    <Ionicons name="chatbubble-outline" size={20} color={colors.gray500} />
+                    <Text style={styles.postActionText}>{trendingProfessional.comments?.length || 0}</Text>
+                  </View>
+                  <TouchableOpacity style={styles.commentButton}>
+                    <Text style={styles.commentButtonText}>Comment</Text>
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity style={styles.commentButton}>
-                  <Text style={styles.commentButtonText}>Comment</Text>
-                </TouchableOpacity>
-              </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity style={[styles.card, styles.postCard]} onPress={() => router.push('/feed')}>
+                <View style={styles.postHeader}>
+                  <Image 
+                    source={require('@/assets/images/bri-avatar.png')}
+                    style={styles.postAvatar}
+                  />
+                  <View style={styles.postHeaderText}>
+                    <Text style={styles.postAuthor}>Bridge Community</Text>
+                    <Text style={styles.postTitle}>See the latest career news</Text>
+                    <Text style={styles.postPreview}>Check out trending professional posts and tips!</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </ScrollView>
