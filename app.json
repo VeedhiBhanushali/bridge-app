@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "bridge-app-new",
-    "slug": "bridge-app-new",
+    "name": "BridgeOS",
+    "slug": "bridgeos",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -16,42 +16,34 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.bridgeapp.app"
+      "bundleIdentifier": "com.Bridge.BridgeOS",
+      "buildNumber": "1"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.bridgeapp.app"
+      "package": "com.Bridge.BridgeOS",
+      "versionCode": 1
     },
-    "scheme": "bridge-app-new",
     "plugins": [
       "expo-router"
     ],
-    "experiments": {
-      "tsconfigPaths": true
-    },
-    "sdkVersion": "52.0.0",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
-    "updates": {
-      "enabled": true,
-      "fallbackToCacheTimeout": 0
-    },
     "web": {
-      "bundler": "metro",
       "favicon": "./assets/favicon.png"
+    },
+    "owner": "veedhibhanushali",
+    "eas": {
+      "projectId": "f1945f8d-f0d1-4c6a-a777-bfd5360ec235"
     },
     "extra": {
       "router": {
         "origin": false
       },
       "eas": {
-        "projectId": "your-eas-project-id-here"
+        "projectId": "f1945f8d-f0d1-4c6a-a777-bfd5360ec235"
       }
-    },
-    "owner": "bridgeapp"
+    }
   }
 }

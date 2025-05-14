@@ -251,7 +251,7 @@ export default function Feed() {
       Alert.alert('Authentication Required', 'Please sign in to create posts.');
       return;
     }
-
+    
     try {
       setLoading(true);
       
@@ -296,7 +296,7 @@ export default function Feed() {
         ...(imageUrl && { imageUrl }),
         postType: newPostType,
       });
-
+      
       // Reset form and close modal
       setNewPostTitle('');
       setNewPostContent('');
@@ -350,7 +350,7 @@ export default function Feed() {
         return p;
       });
       setPosts(updatedPosts);
-
+      
       // Call the server to update the like
       console.log('Sending like update to server...');
       const updatedLikes = await toggleLike(post.id, effectiveUserId);
@@ -532,10 +532,10 @@ export default function Feed() {
     } else {
       return '';
     }
-
+    
     const now = new Date();
     const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
+    
     if (diffInSeconds < 60) return 'Just now';
     if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
     if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
@@ -562,15 +562,15 @@ export default function Feed() {
           <Text style={styles.cardCategory}>{item.category}</Text>
           {/* Show delete button if user is the author */}
           {isPost && (item as Post).authorId === effectiveUserId && (
-            <TouchableOpacity 
+            <TouchableOpacity
               onPress={() => {
                 Alert.alert(
                   'Delete Post',
                   'Are you sure you want to delete this post?',
                   [
                     { text: 'Cancel', style: 'cancel' },
-                    { 
-                      text: 'Delete', 
+                    {
+                      text: 'Delete',
                       style: 'destructive',
                       onPress: async () => {
                         try {
@@ -606,24 +606,24 @@ export default function Feed() {
         <View style={styles.cardFooter}>
           {isPost ? (
             <>
-              <TouchableOpacity 
-                style={styles.actionButton}
+            <TouchableOpacity 
+              style={styles.actionButton}
                 onPress={() => handleLike(item as Post)}
-              >
-                <Ionicons 
+            >
+              <Ionicons 
                   name={isLiked ? "heart" : "heart-outline"} 
                   size={20} 
                   color={isLiked ? "#ff3b30" : "#666"} 
-                />
+              />
                 <Text 
                   style={[
-                    styles.actionText,
+                styles.actionText,
                     isLiked && styles.likedActionText
                   ]}
                 >
                   {(item as Post).likes?.length || 0}
-                </Text>
-              </TouchableOpacity>
+              </Text>
+            </TouchableOpacity>
               
               <TouchableOpacity 
                 style={styles.actionButton}
@@ -633,7 +633,7 @@ export default function Feed() {
                   }
                 }}
               >
-                <Ionicons name="chatbubble-outline" size={20} color="#666" />
+              <Ionicons name="chatbubble-outline" size={20} color="#666" />
                 <Text style={styles.actionText}>{getCommentCount(item)}</Text>
               </TouchableOpacity>
               
@@ -642,11 +642,11 @@ export default function Feed() {
               </Text>
             </>
           ) : (
-            <Text style={styles.timestamp}>
-              {item.timestamp instanceof Date 
-                ? `${Math.floor((Date.now() - item.timestamp.getTime()) / (1000 * 60 * 60 * 24))}d ago`
+          <Text style={styles.timestamp}>
+            {item.timestamp instanceof Date 
+              ? `${Math.floor((Date.now() - item.timestamp.getTime()) / (1000 * 60 * 60 * 24))}d ago`
                 : formatTimestamp(item.timestamp as Timestamp)}
-            </Text>
+          </Text>
           )}
         </View>
       </View>
@@ -801,8 +801,8 @@ export default function Feed() {
               ] 
             : [
                 ...(filter === 'Introduce Yourself' ? [FEATURED_DISCUSSIONS[0]] : 
-                  filter === 'SJSU' ? [FEATURED_DISCUSSIONS[1]] : 
-                  []),
+            filter === 'SJSU' ? [FEATURED_DISCUSSIONS[1]] : 
+            []),
                 ...posts // posts is already filtered by category in loadPosts()
               ]
         }
@@ -928,48 +928,48 @@ export default function Feed() {
             <ScrollView style={styles.commentsList}>
               {selectedPost?.comments && selectedPost.comments.length > 0 ? (
                 selectedPost.comments.map((comment) => (
-                  <View key={comment.id} style={styles.commentItem}>
-                    <View style={styles.commentHeader}>
-                      <Text style={styles.commentAuthor}>{comment.authorName}</Text>
-                      <Text style={styles.commentTime}>
-                        {formatTimestamp(comment.timestamp)}
-                      </Text>
-                    </View>
-                    <Text style={styles.commentText}>{comment.text}</Text>
-                    <View style={styles.commentActions}>
-                      <TouchableOpacity
-                        style={styles.actionButton}
-                        onPress={() => handleLikeComment(comment.id)}
-                      >
+                <View key={comment.id} style={styles.commentItem}>
+                  <View style={styles.commentHeader}>
+                    <Text style={styles.commentAuthor}>{comment.authorName}</Text>
+                    <Text style={styles.commentTime}>
+                      {formatTimestamp(comment.timestamp)}
+                    </Text>
+                  </View>
+                  <Text style={styles.commentText}>{comment.text}</Text>
+                  <View style={styles.commentActions}>
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      onPress={() => handleLikeComment(comment.id)}
+                    >
                         {(() => {
                           const isCommentLiked = comment.likes?.includes(effectiveUserId || '');
                           return (
                             <>
-                              <Ionicons
+                      <Ionicons
                                 name={isCommentLiked ? "heart" : "heart-outline"}
-                                size={20}
+                        size={20}
                                 color={isCommentLiked ? "#ff3b30" : "#666"}
-                              />
+                      />
                               <Text style={[
                                 styles.actionText,
                                 isCommentLiked && styles.likedActionText
                               ]}>
-                                {comment.likes?.length || 0}
-                              </Text>
+                        {comment.likes?.length || 0}
+                      </Text>
                             </>
                           );
                         })()}
-                      </TouchableOpacity>
+                    </TouchableOpacity>
                       {comment.authorId === effectiveUserId && (
-                        <TouchableOpacity
-                          style={styles.actionButton}
-                          onPress={() => handleDeleteComment(comment.id)}
-                        >
-                          <Ionicons name="trash-outline" size={20} color="#666" />
-                        </TouchableOpacity>
-                      )}
-                    </View>
+                      <TouchableOpacity
+                        style={styles.actionButton}
+                        onPress={() => handleDeleteComment(comment.id)}
+                      >
+                        <Ionicons name="trash-outline" size={20} color="#666" />
+                      </TouchableOpacity>
+                    )}
                   </View>
+                </View>
                 ))
               ) : (
                 <View style={styles.emptyState}>

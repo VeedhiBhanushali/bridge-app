@@ -140,7 +140,7 @@ export default function Login() {
         } else {
           // Default to quiz flow for new users or missing stage
           console.log('No stage found or new user, routing to quiz flow');
-          router.replace('/(quiz)/stage');
+      router.replace('/(quiz)/stage');
         }
       }, 1500);
     } catch (error: any) {

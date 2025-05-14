@@ -814,7 +814,7 @@ export default function StudentInfo() {
           });
           
           console.log('Student info saved to Firestore for user:', user.uid);
-        } catch (error) {
+    } catch (error) {
           console.error('Error saving to Firestore:', error);
           // Continue with local data even if Firestore fails
         }
@@ -1277,16 +1277,16 @@ export default function StudentInfo() {
         </Animated.View>
 
         <View style={styles.buttonContainer}>
-          <Button
-            variant="primary"
-            size="large"
-            onPress={handleSubmit}
+        <Button
+          variant="primary"
+          size="large"
+          onPress={handleSubmit}
             disabled={isSubmitting}
             loading={isSubmitting}
-            style={styles.submitButton}
-          >
+          style={styles.submitButton}
+        >
             {isSubmitting ? "Saving..." : "Continue ➔"}
-          </Button>
+        </Button>
         </View>
       </ScrollView>
 

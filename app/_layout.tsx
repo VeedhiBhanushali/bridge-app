@@ -323,24 +323,24 @@ export default function RootLayout() {
 
   return (
     <MenuProvider>
-      <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false }}>
         {!hasEffectiveUser ? (
           // Show the welcome/index page for unauthenticated users
           <Stack.Screen name="index" />
         ) : !effectiveStage ? (
-          // Quiz group - for new users
-          <Stack.Screen name="(quiz)" />
+        // Quiz group - for new users
+        <Stack.Screen name="(quiz)" />
         ) : effectiveStage === 'APPLYING' ? (
-          // Applying stage group
-          <Stack.Screen name="(applying)" />
+        // Applying stage group
+        <Stack.Screen name="(applying)" />
         ) : effectiveStage === 'ADMITTED' ? (
-          // Admitted stage group
-          <Stack.Screen name="(admitted)" />
-        ) : (
-          // Studying stage group (default)
-          <Stack.Screen name="(studying)" />
-        )}
-      </Stack>
+        // Admitted stage group
+        <Stack.Screen name="(admitted)" />
+      ) : (
+        // Studying stage group (default)
+        <Stack.Screen name="(studying)" />
+      )}
+    </Stack>
     </MenuProvider>
   );
 } 

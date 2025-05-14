@@ -101,29 +101,29 @@ export default function ApplyingQuestionsScreen() {
         
         // User is authenticated - save to Firestore
         const userRef = doc(db, 'users', user.uid);
-        
+      
         // Check if user document already exists
         const existingDoc = await getDoc(userRef);
         
         // Format the data for Firestore
-        const userData = {
+      const userData = {
           id: user.uid,
           email: user.email,
           name: user.displayName || 'New User',
-          stage: 'APPLYING',
-          preferences: {
-            ...formData,
+        stage: 'APPLYING',
+        preferences: {
+          ...formData,
             degreeType: formData.degreeType,
-            moveDate: formData.moveDate.toISOString(),
-          },
-          updatedAt: new Date(),
-          profileCompletion: {
-            APPLYING: {},
-            ADMITTED: {},
-            STUDYING: {},
-            CPT: {}
-          }
-        };
+          moveDate: formData.moveDate.toISOString(),
+        },
+        updatedAt: new Date(),
+        profileCompletion: {
+          APPLYING: {},
+          ADMITTED: {},
+          STUDYING: {},
+          CPT: {}
+        }
+      };
         
         // If document exists, merge with existing data
         if (existingDoc.exists()) {
@@ -143,14 +143,14 @@ export default function ApplyingQuestionsScreen() {
             (userData as any).studentInfo = existingData.studentInfo;
           }
         }
-        
-        console.log('Saving user data:', userData);
+      
+      console.log('Saving user data:', userData);
         console.log('Saving to UID:', user.uid);
-        
-        // Save to Firestore
+      
+      // Save to Firestore
         await setDoc(userRef, userData);
         console.log('User data saved successfully to Firestore');
-        
+      
         // Navigate directly to applying dashboard
         router.replace('/(applying)');
         return;

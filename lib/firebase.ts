@@ -335,9 +335,9 @@ export const createPost = async (postData: {
     const newPostRef = await addDoc(collection(db, 'posts'), {
       ...postData,
       timestamp,
-      likes: [],
-      comments: []
-    });
+    likes: [],
+    comments: []
+  });
     return newPostRef.id;
   } catch (error) {
     console.error('Error creating post:', error);
@@ -365,7 +365,7 @@ export const toggleLike = async (postId: string, userId: string): Promise<string
     console.log(`toggleLike: Processing request for post ${postId} from user ${userId}`);
     
     // Get the post document reference
-    const postRef = doc(db, 'posts', postId);
+  const postRef = doc(db, 'posts', postId);
     
     // Get the current post data
     const postDoc = await getDoc(postRef);
@@ -389,18 +389,18 @@ export const toggleLike = async (postId: string, userId: string): Promise<string
     if (userLiked) {
       // User already liked the post, so remove their like
       console.log(`toggleLike: Removing like for user ${userId}`);
-      await updateDoc(postRef, {
-        likes: arrayRemove(userId)
-      });
+    await updateDoc(postRef, {
+      likes: arrayRemove(userId)
+    });
       
       // Return the updated likes array (without the user's ID)
       updatedLikes = likes.filter((id: string) => id !== userId);
-    } else {
+  } else {
       // User hasn't liked the post, so add their like
       console.log(`toggleLike: Adding like for user ${userId}`);
-      await updateDoc(postRef, {
-        likes: arrayUnion(userId)
-      });
+    await updateDoc(postRef, {
+      likes: arrayUnion(userId)
+    });
       
       // Log this activity for recommendations
       await logUserActivity(userId, 'post_like', {
@@ -428,7 +428,7 @@ export const addComment = async (
   comment: Omit<Comment, 'id' | 'timestamp'>
 ) => {
   try {
-    const postRef = doc(db, 'posts', postId);
+  const postRef = doc(db, 'posts', postId);
     const postDoc = await getDoc(postRef);
     
     if (!postDoc.exists()) {
@@ -436,15 +436,15 @@ export const addComment = async (
     }
     
     const postData = postDoc.data();
-    const newComment = {
-      ...comment,
-      id: Math.random().toString(36).substr(2, 9),
-      timestamp: Timestamp.now()
-    };
-    
-    await updateDoc(postRef, {
-      comments: arrayUnion(newComment)
-    });
+  const newComment = {
+    ...comment,
+    id: Math.random().toString(36).substr(2, 9),
+    timestamp: Timestamp.now()
+  };
+  
+  await updateDoc(postRef, {
+    comments: arrayUnion(newComment)
+  });
     
     // Log this activity for recommendations
     await logUserActivity(comment.authorId, 'post_comment', {
@@ -454,8 +454,8 @@ export const addComment = async (
       action: 'comment',
       timestamp: new Date()
     });
-    
-    return newComment;
+  
+  return newComment;
   } catch (error) {
     console.error('Error adding comment:', error);
     throw error;

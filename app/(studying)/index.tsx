@@ -731,17 +731,17 @@ export default function StudyingHome() {
                 style={[styles.card, styles.trendingCard]} 
                 onPress={() => router.push('/feed')}
               >
-                <View style={styles.trendingContent}>
-                  <Image 
-                    source={require('@/assets/images/coding.jpeg')}
-                    style={styles.trendingImage}
-                  />
-                  <View style={styles.trendingTextContainer}>
+              <View style={styles.trendingContent}>
+                <Image 
+                  source={require('@/assets/images/coding.jpeg')}
+                  style={styles.trendingImage}
+                />
+                <View style={styles.trendingTextContainer}>
                     <Text style={styles.trendingTitle}>Explore Community Posts</Text>
                     <Text style={styles.trendingTime}>Join the conversation</Text>
-                  </View>
                 </View>
-              </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
             )}
           </View>
         </View>
@@ -891,31 +891,31 @@ export default function StudyingHome() {
               </View>
             ) : trendingProfessional ? (
               <TouchableOpacity style={[styles.card, styles.postCard]} onPress={() => router.push('/feed')}>
-                <View style={styles.postHeader}>
-                  <Image 
-                    source={require('@/assets/images/bri-avatar.png')}
-                    style={styles.postAvatar}
-                  />
-                  <View style={styles.postHeaderText}>
+              <View style={styles.postHeader}>
+                <Image 
+                  source={require('@/assets/images/bri-avatar.png')}
+                  style={styles.postAvatar}
+                />
+                <View style={styles.postHeaderText}>
                     <Text style={styles.postAuthor}>{trendingProfessional.authorName}</Text>
                     <Text style={styles.postTitle}>{trendingProfessional.title}</Text>
                     <Text style={styles.postPreview}>{trendingProfessional.content?.slice(0, 40) + '...'}</Text>
-                  </View>
                 </View>
-                <View style={styles.postActions}>
-                  <View style={styles.postAction}>
-                    <Ionicons name="thumbs-up" size={20} color={colors.primary} />
+              </View>
+              <View style={styles.postActions}>
+                <View style={styles.postAction}>
+                  <Ionicons name="thumbs-up" size={20} color={colors.primary} />
                     <Text style={styles.postActionText}>{trendingProfessional.likes?.length || 0}</Text>
-                  </View>
-                  <View style={styles.postAction}>
-                    <Ionicons name="chatbubble-outline" size={20} color={colors.gray500} />
-                    <Text style={styles.postActionText}>{trendingProfessional.comments?.length || 0}</Text>
-                  </View>
-                  <TouchableOpacity style={styles.commentButton}>
-                    <Text style={styles.commentButtonText}>Comment</Text>
-                  </TouchableOpacity>
                 </View>
-              </TouchableOpacity>
+                <View style={styles.postAction}>
+                  <Ionicons name="chatbubble-outline" size={20} color={colors.gray500} />
+                    <Text style={styles.postActionText}>{trendingProfessional.comments?.length || 0}</Text>
+                </View>
+                <TouchableOpacity style={styles.commentButton}>
+                  <Text style={styles.commentButtonText}>Comment</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
             ) : (
               <TouchableOpacity style={[styles.card, styles.postCard]} onPress={() => router.push('/feed')}>
                 <View style={styles.postHeader}>

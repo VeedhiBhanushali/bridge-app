@@ -185,7 +185,7 @@ export default function StudyingQuestionsScreen() {
         console.log('Preferences saved successfully to Firestore');
         
         // Navigate directly to studying dashboard
-        router.push('/(studying)');
+      router.push('/(studying)');
         return;
       } else if (storedUserId) {
         // User has a stored ID but not authenticated with Firebase

@@ -357,6 +357,7 @@ export default function EventsScreen() {
         onRequestClose={() => {
           setModalVisible(false);
           setSelectedEvent(null);
+          router.replace('/(studying)/events');
         }}
       >
         <View style={styles.modalOverlay}>
@@ -369,6 +370,7 @@ export default function EventsScreen() {
                     onPress={() => {
                       setModalVisible(false);
                       setSelectedEvent(null);
+                      router.replace('/(studying)/events');
                     }}
                   >
                     <Ionicons name="close" size={24} color={colors.gray900} />
